@@ -1,0 +1,386 @@
+[
+ {
+  "id": "demo-0",
+  "publisher": "DC",
+  "title": "Batman",
+  "subtitle": "Midnight Ledger",
+  "issue": 1,
+  "price": 4.99,
+  "stock": 14,
+  "palette": [
+   "#1d4ed8",
+   "#ffd23f",
+   "#0b1230"
+  ],
+  "style": 1,
+  "release": "2026-11-04",
+  "blurb": "A cold case reopens on the wettest night of the year, and every clue points back to the Cowl.",
+  "featured": true
+ },
+ {
+  "id": "demo-1",
+  "publisher": "DC",
+  "title": "Nightwing",
+  "subtitle": "Bludhaven Rising",
+  "issue": 7,
+  "price": 4.49,
+  "stock": 9,
+  "palette": [
+   "#4338ca",
+   "#ff9f1c",
+   "#12103a"
+  ],
+  "style": 0,
+  "release": "2026-10-28",
+  "blurb": "Dick Grayson takes the city rooftop by rooftop, with a crew that refuses to stay in the shadows.",
+  "featured": true
+ },
+ {
+  "id": "demo-2",
+  "publisher": "DC",
+  "title": "Black Adam",
+  "subtitle": "Throne of Sand",
+  "issue": 3,
+  "price": 4.99,
+  "stock": 6,
+  "palette": [
+   "#0f766e",
+   "#f5d547",
+   "#07201e"
+  ],
+  "style": 0,
+  "release": "2026-11-11",
+  "blurb": "An ancient king wakes to a world that forgot him, and he has opinions about that.",
+  "featured": true
+ },
+ {
+  "id": "demo-3",
+  "publisher": "DC",
+  "title": "Peacemaker",
+  "subtitle": "Helmet Hours",
+  "issue": 2,
+  "price": 3.99,
+  "stock": 21,
+  "palette": [
+   "#1d4ed8",
+   "#ffd23f",
+   "#0b1230"
+  ],
+  "style": 3,
+  "release": "2026-09-30",
+  "blurb": "Dark comedy, loud helmets and a mission that goes sideways in the first five pages.",
+  "featured": true
+ },
+ {
+  "id": "demo-4",
+  "publisher": "DC",
+  "title": "Watchmen",
+  "subtitle": "Clockwork Edition",
+  "issue": 1,
+  "price": 14.99,
+  "stock": 4,
+  "palette": [
+   "#4338ca",
+   "#ff9f1c",
+   "#12103a"
+  ],
+  "style": 2,
+  "release": "2026-08-19",
+  "blurb": "A deluxe collector printing of the landmark series, with a restored palette and new back matter.",
+  "featured": true
+ },
+ {
+  "id": "demo-5",
+  "publisher": "Marvel",
+  "title": "Spider-Man",
+  "subtitle": "Web of Neon",
+  "issue": 12,
+  "price": 4.99,
+  "stock": 18,
+  "palette": [
+   "#d92b2b",
+   "#ffd23f",
+   "#2a0b0b"
+  ],
+  "style": 1,
+  "release": "2026-12-09",
+  "blurb": "Peter chases a glowing thief across a rain-lit Queens while the rent clock keeps ticking.",
+  "featured": true
+ },
+ {
+  "id": "demo-6",
+  "publisher": "Marvel",
+  "title": "Miles Morales",
+  "subtitle": "Stolen Skyline",
+  "issue": 5,
+  "price": 4.49,
+  "stock": 11,
+  "palette": [
+   "#c2185b",
+   "#ffe066",
+   "#2b0a1a"
+  ],
+  "style": 0,
+  "release": "2026-12-02",
+  "blurb": "Someone is rewriting the city one billboard at a time, and Miles is the only one who noticed.",
+  "featured": true
+ },
+ {
+  "id": "demo-7",
+  "publisher": "Marvel",
+  "title": "Iron Man",
+  "subtitle": "Rust & Gold",
+  "issue": 9,
+  "price": 4.99,
+  "stock": 7,
+  "palette": [
+   "#e8590c",
+   "#ffe066",
+   "#2a1105"
+  ],
+  "style": 2,
+  "release": "2026-10-21",
+  "blurb": "An old suit surfaces in a scrapyard, and so does a debt Tony thought he had paid.",
+  "featured": true
+ },
+ {
+  "id": "demo-8",
+  "publisher": "Marvel",
+  "title": "Captain Marvel",
+  "subtitle": "Photon Run",
+  "issue": 4,
+  "price": 4.49,
+  "stock": 13,
+  "palette": [
+   "#d92b2b",
+   "#ffd23f",
+   "#2a0b0b"
+  ],
+  "style": 3,
+  "release": "2026-11-25",
+  "blurb": "A race across three star systems with a prize nobody wants to say out loud.",
+  "featured": false
+ },
+ {
+  "id": "demo-9",
+  "publisher": "Marvel",
+  "title": "Thor",
+  "subtitle": "Stormbound",
+  "issue": 21,
+  "price": 4.99,
+  "stock": 10,
+  "palette": [
+   "#c2185b",
+   "#ffe066",
+   "#2b0a1a"
+  ],
+  "style": 2,
+  "release": "2026-12-02",
+  "blurb": "Asgard goes quiet when the weather stops listening, and the hammer gets heavy.",
+  "featured": false
+ },
+ {
+  "id": "demo-10",
+  "publisher": "Indie",
+  "title": "Neon Dead",
+  "subtitle": "Issue One",
+  "issue": 1,
+  "price": 3.99,
+  "stock": 25,
+  "palette": [
+   "#0d9488",
+   "#ff7a2f",
+   "#082a28"
+  ],
+  "style": 1,
+  "release": "2026-09-09",
+  "blurb": "Zombies, synthwave and one cassette tape that keeps the dead dancing.",
+  "featured": true
+ },
+ {
+  "id": "demo-11",
+  "publisher": "Indie",
+  "title": "Paper Kingdoms",
+  "subtitle": "The Folded Crown",
+  "issue": 3,
+  "price": 3.99,
+  "stock": 16,
+  "palette": [
+   "#7c3aed",
+   "#5eead4",
+   "#190a33"
+  ],
+  "style": 3,
+  "release": "2026-10-14",
+  "blurb": "Origami armies march on a kingdom made of letters. Every fold counts.",
+  "featured": false
+ },
+ {
+  "id": "demo-12",
+  "publisher": "Indie",
+  "title": "Falcon City",
+  "subtitle": "Skyline Heist",
+  "issue": 8,
+  "price": 4.29,
+  "stock": 8,
+  "palette": [
+   "#be123c",
+   "#fde68a",
+   "#2a0612"
+  ],
+  "style": 1,
+  "release": "2026-11-12",
+  "blurb": "A crew of rooftop thieves pulls one last job above the clouds.",
+  "featured": false
+ },
+ {
+  "id": "demo-13",
+  "publisher": "Indie",
+  "title": "Midnight Snack",
+  "subtitle": "The Fridge Light",
+  "issue": 2,
+  "price": 3.49,
+  "stock": 30,
+  "palette": [
+   "#0d9488",
+   "#ff7a2f",
+   "#082a28"
+  ],
+  "style": 0,
+  "release": "2026-08-27",
+  "blurb": "Something in the kitchen is hungrier than you are. A tiny horror comedy.",
+  "featured": false
+ },
+ {
+  "id": "back-0",
+  "publisher": "DC",
+  "title": "Batman",
+  "subtitle": "The Long Night",
+  "issue": 1,
+  "stock": 3,
+  "palette": [
+   "#4338ca",
+   "#ff9f1c",
+   "#12103a"
+  ],
+  "style": 1,
+  "release": "1997-05-14",
+  "blurb": "A first-print opener from the late nineties. Bagged and boarded, with a crisp spine.",
+  "tiers": [
+   {
+    "grade": "NM 9.4",
+    "price": 48
+   },
+   {
+    "grade": "VF 8.0",
+    "price": 34
+   },
+   {
+    "grade": "FN 6.0",
+    "price": 21
+   }
+  ],
+  "price": 21,
+  "rare": true,
+  "bagged": true,
+  "featured": false
+ },
+ {
+  "id": "back-1",
+  "publisher": "Marvel",
+  "title": "Spider-Man",
+  "subtitle": "Spider Season",
+  "issue": 1,
+  "stock": 4,
+  "palette": [
+   "#d92b2b",
+   "#ffd23f",
+   "#2a0b0b"
+  ],
+  "style": 0,
+  "release": "1994-08-03",
+  "blurb": "The issue that kicked off the season. Bright colors, minor shelf wear on the lower corners.",
+  "tiers": [
+   {
+    "grade": "NM 9.4",
+    "price": 39
+   },
+   {
+    "grade": "VF 8.0",
+    "price": 27
+   },
+   {
+    "grade": "FN 6.0",
+    "price": 16
+   }
+  ],
+  "price": 16,
+  "rare": false,
+  "bagged": true,
+  "featured": false
+ },
+ {
+  "id": "back-2",
+  "publisher": "Marvel",
+  "title": "Thor",
+  "subtitle": "Hammerfall",
+  "issue": 1,
+  "stock": 2,
+  "palette": [
+   "#c2185b",
+   "#ffe066",
+   "#2b0a1a"
+  ],
+  "style": 2,
+  "release": "1990-02-21",
+  "blurb": "Early nineties cosmic Thor. Scarce in high grade, and a favorite with collectors.",
+  "tiers": [
+   {
+    "grade": "NM 9.4",
+    "price": 55
+   },
+   {
+    "grade": "VF 8.0",
+    "price": 38
+   },
+   {
+    "grade": "FN 6.0",
+    "price": 24
+   }
+  ],
+  "price": 24,
+  "rare": true,
+  "bagged": true,
+  "featured": false
+ },
+ {
+  "id": "back-3",
+  "publisher": "Indie",
+  "title": "Neon Dead",
+  "subtitle": "Ashcan Edition",
+  "issue": 0,
+  "stock": 5,
+  "palette": [
+   "#7c3aed",
+   "#5eead4",
+   "#190a33"
+  ],
+  "style": 3,
+  "release": "2019-10-31",
+  "blurb": "The limited convention ashcan that started it all. Numbered print run.",
+  "tiers": [
+   {
+    "grade": "NM 9.4",
+    "price": 28
+   },
+   {
+    "grade": "VF 8.0",
+    "price": 19
+   }
+  ],
+  "price": 19,
+  "rare": true,
+  "bagged": true,
+  "featured": false
+ }
+]

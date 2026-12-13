@@ -1,0 +1,884 @@
+import * as THREE from 'three'
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
+import { ComicBook, BOOK } from './ComicBook.js'
+
+const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt))
+const clamp = THREE.MathUtils.clamp
+
+const BG_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.9999, 1.0);
+  }
+`
+// Ben-Day halftone field that swells around the pointer
+const BG_FRAG = /* glsl */ `
+  precision highp float;
+  uniform float uTime;
+  uniform vec2 uRes;
+  uniform vec2 uPtr;
+  uniform float uMood;
+  varying vec2 vUv;
+  void main() {
+    float aspect = uRes.x / uRes.y;
+    float cell = uRes.y / 46.0;
+    mat2 R = mat2(0.7071, -0.7071, 0.7071, 0.7071);
+    vec2 p = R * (vUv * uRes) / cell;
+    vec2 gv = fract(p) - 0.5;
+    vec2 uv = vec2(vUv.x * aspect, vUv.y);
+    vec2 lp = vec2(uPtr.x * aspect, uPtr.y);
+    float d = distance(uv, lp);
+    float wave = 0.5 + 0.5 * sin(uv.x * 3.0 + uTime * 0.35) * cos(uv.y * 2.6 - uTime * 0.27);
+    float f = smoothstep(1.2, 0.0, d) * 0.75 + wave * 0.18;
+    float r = f * 0.64;
+    float dotm = smoothstep(r, r - 0.1, length(gv));
+    vec3 base = mix(vec3(0.07, 0.06, 0.115), vec3(0.11, 0.075, 0.17), vUv.y);
+    vec3 warm = mix(vec3(1.0, 0.28, 0.30), vec3(1.0, 0.80, 0.25), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
+    vec3 cool = mix(vec3(0.10, 0.78, 0.88), vec3(0.62, 0.38, 1.0), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
+    vec3 dc = mix(warm, cool, uMood);
+    vec3 col = mix(base, dc * 0.5, dotm * 0.75);
+    float v = smoothstep(1.15, 0.25, distance(vUv, vec2(0.5)));
+    col *= mix(0.4, 1.0, v);
+    gl_FragColor = vec4(col, 1.0);
+  }
+`
+
+// Hand-tuned hero arrangement: x, y, z, rotZ, rotY, scale
+const HERO_SLOTS = [
+  [0, 0.0, 0.7, -0.07, -0.22, 1.6],
+  [-1.8, 0.75, -0.4, 0.14, 0.38, 1.12],
+  [1.8, 0.55, -0.3, -0.12, -0.38, 1.18],
+  [-1.5, -1.35, 0.25, -0.18, 0.32, 1.02],
+  [1.6, -1.45, 0.2, 0.17, -0.3, 1.04],
+  [0.35, 2.0, -1.3, 0.1, 0.12, 0.9],
+  [-3.2, -0.15, -1.6, 0.2, 0.5, 0.9],
+  [3.3, -0.25, -1.7, -0.16, -0.5, 0.9],
+]
+
+const ROOM = { halfW: 7, back: -8, front: 9, height: 3.9, eye: 1.65 }
+const WALK_LIMIT = { x: 5.6, zMin: -5.6, zMax: 8 }
+
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  draw(c.getContext('2d'), w, h)
+  const t = new THREE.CanvasTexture(c)
+  t.colorSpace = THREE.SRGBColorSpace
+  t.anisotropy = 4
+  if (repeat) {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.repeat.set(...repeat)
+  }
+  return t
+}
+
+export class Stage {
+  constructor(host, handlers = {}) {
+    this.host = host
+    this.handlers = handlers
+    this.reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+    const renderer = (this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }))
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.05
+    this.canvas = renderer.domElement
+    host.appendChild(this.canvas)
+
+    this.scene = new THREE.Scene()
+    this.scene.fog = new THREE.Fog(0x120f1d, 13, 32)
+    this.camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100)
+    this.camera.rotation.order = 'YXZ'
+    this.camera.position.set(0, 0, 9)
+
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    this.envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    pmrem.dispose()
+    this.scene.environment = this.envTex
+    this.scene.environmentIntensity = 0.4
+
+    const key = new THREE.DirectionalLight(0xfff0d8, 1.7)
+    key.position.set(4, 6, 8)
+    const rim = new THREE.DirectionalLight(0x5ee7ff, 1.6)
+    rim.position.set(-6, 2, -4)
+    const warm = new THREE.PointLight(0xff5a4a, 14, 22, 1.6)
+    warm.position.set(5, -3, 3)
+    this.scene.add(key, rim, warm)
+
+    this.bg = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        vertexShader: BG_VERT,
+        fragmentShader: BG_FRAG,
+        depthTest: false,
+        depthWrite: false,
+        fog: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uRes: { value: new THREE.Vector2(1, 1) },
+          uPtr: { value: new THREE.Vector2(0.7, 0.5) },
+          uMood: { value: 0 },
+        },
+      })
+    )
+    this.bg.frustumCulled = false
+    this.bg.renderOrder = -10
+    this.scene.add(this.bg)
+
+    this.makeConfetti()
+    this.buildRoom()
+
+    this.books = new Map()
+    this.bookGroup = new THREE.Group()
+    this.scene.add(this.bookGroup)
+    this.order = []
+    this.orderSet = new Set()
+    this.heroIds = []
+    this.mode = 'hero'
+    this.base = 'shelf'
+    this.selectedId = null
+    this.panelPx = 0
+    this.rtl = false
+    this.wide = true
+    this.scroll = 0
+    this.scrollTarget = 0
+    this.lastScroll = 0
+    this.maxScroll = 0
+    this.spin = 0
+    this.spinCur = 0
+    this.camZ = 9
+    this.camZTarget = 9
+    this.mood = 0
+    this.paused = false
+
+    // walk state for the shop room
+    this.walkT = { x: 0, z: 6.5, yaw: 0, pitch: 0 }
+    this.walk = { ...this.walkT }
+    this.keys = new Set()
+
+    this.ptr = new THREE.Vector2(0, 0)
+    this.sp = new THREE.Vector2(0, 0)
+    this.ptrActive = false
+    this.drag = null
+    this.hovered = null
+    this.hoverCounter = false
+    this.ray = new THREE.Raycaster()
+    this.clock = new THREE.Clock()
+
+    this.bind()
+    this.resize()
+    renderer.setAnimationLoop(this.tick)
+  }
+
+  makeConfetti() {
+    const n = 140
+    const pos = new Float32Array(n * 3)
+    const col = new Float32Array(n * 3)
+    const palette = ['#ffd23f', '#ff4d4d', '#2fd6e6', '#fff6e0'].map((c) => new THREE.Color(c))
+    for (let i = 0; i < n; i++) {
+      pos[i * 3] = (Math.random() - 0.5) * 22
+      pos[i * 3 + 1] = (Math.random() - 0.5) * 12
+      pos[i * 3 + 2] = -2 - Math.random() * 6
+      const c = palette[i % palette.length]
+      col.set([c.r, c.g, c.b], i * 3)
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('color', new THREE.BufferAttribute(col, 3))
+    this.confettiTex = canvasTex(64, 64, (g) => {
+      g.fillStyle = '#fff'
+      g.beginPath()
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2
+        const r = i % 2 ? 11 : 28
+        g.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r)
+      }
+      g.fill()
+    })
+    this.confetti = new THREE.Points(
+      geo,
+      new THREE.PointsMaterial({ size: 0.16, map: this.confettiTex, vertexColors: true, transparent: true, opacity: 0.75, depthWrite: false, fog: false })
+    )
+    this.confetti.frustumCulled = false
+    this.scene.add(this.confetti)
+  }
+
+  // ---- the walkable shop ---------------------------------------------------
+
+  buildRoom() {
+    const room = (this.room = new THREE.Group())
+    room.visible = false
+    this.scene.add(room)
+    this.roomDisposables = []
+    const std = (opts) => {
+      const m = new THREE.MeshStandardMaterial(opts)
+      this.roomDisposables.push(m)
+      return m
+    }
+    const W = ROOM.halfW * 2
+    const D = ROOM.front - ROOM.back
+
+    const wood = canvasTex(256, 256, (g, w, h) => {
+      for (let i = 0; i < 8; i++) {
+        const l = 38 + (i % 3) * 5
+        g.fillStyle = `hsl(22 40% ${l - 14}%)`
+        g.fillRect(0, (i * h) / 8, w, h / 8)
+        g.fillStyle = 'rgba(0,0,0,0.35)'
+        g.fillRect(0, (i * h) / 8, w, 2)
+        for (let k = 0; k < 40; k++) {
+          g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`
+          g.fillRect(Math.random() * w, (i * h) / 8 + 3, 30 + Math.random() * 80, 1)
+        }
+      }
+    }, [5, 6])
+    const wall = canvasTex(256, 256, (g, w, h) => {
+      g.fillStyle = '#241a3a'
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = 'rgba(255,90,110,0.13)'
+      for (let y = 0; y < h; y += 16) for (let x = (y / 16) % 2 ? 8 : 0; x < w; x += 16) {
+        g.beginPath()
+        g.arc(x, y, 3.2, 0, Math.PI * 2)
+        g.fill()
+      }
+    }, [6, 2])
+    this.roomDisposables.push(wood, wall)
+
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), std({ map: wood, roughness: 0.5 }))
+    floor.rotation.x = -Math.PI / 2
+    floor.position.z = (ROOM.back + ROOM.front) / 2
+    const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W, D), std({ color: 0x15101f, roughness: 1 }))
+    ceil.rotation.x = Math.PI / 2
+    ceil.position.set(0, ROOM.height, (ROOM.back + ROOM.front) / 2)
+    const wallMat = std({ map: wall, roughness: 0.9 })
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(W, ROOM.height), wallMat)
+    back.position.set(0, ROOM.height / 2, ROOM.back)
+    const left = new THREE.Mesh(new THREE.PlaneGeometry(D, ROOM.height), wallMat)
+    left.rotation.y = Math.PI / 2
+    left.position.set(-ROOM.halfW, ROOM.height / 2, (ROOM.back + ROOM.front) / 2)
+    const right = left.clone()
+    right.rotation.y = -Math.PI / 2
+    right.position.x = ROOM.halfW
+    room.add(floor, ceil, back, left, right)
+
+    this.planks = new THREE.Group()
+    room.add(this.planks)
+    this.plankMat = std({ color: 0x6b4630, roughness: 0.6 })
+
+    // checkout counter: click it to open the cart
+    const counter = new THREE.Group()
+    const base = new THREE.Mesh(new THREE.BoxGeometry(3, 1.05, 1.1), std({ color: 0x3b2418, roughness: 0.7 }))
+    base.position.y = 0.525
+    const top = new THREE.Mesh(new THREE.BoxGeometry(3.15, 0.09, 1.25), std({ color: 0x8a5a36, roughness: 0.45 }))
+    top.position.y = 1.1
+    const reg = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.32, 0.45), std({ color: 0x24222c, roughness: 0.5 }))
+    reg.position.set(0.7, 1.31, 0)
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.2), new THREE.MeshBasicMaterial({ color: 0x7dffb2, toneMapped: false }))
+    screen.position.set(0.7, 1.5, 0.12)
+    screen.rotation.x = -0.35
+    this.roomDisposables.push(screen.material)
+    counter.add(base, top, reg, screen)
+    counter.position.set(4.1, 0, 5)
+    counter.rotation.y = -0.25
+    room.add(counter)
+    this.counterMeshes = [base, top, reg]
+    this.counterMeshes.forEach((m) => (m.userData.counter = true))
+
+    // lights are always in the scene (intensity 0 outside the room) so toggling never recompiles shaders
+    this.roomLights = [
+      new THREE.PointLight(0xffe0b0, 0, 16, 1.4),
+      new THREE.PointLight(0xffe0b0, 0, 16, 1.4),
+      new THREE.PointLight(0xffe0b0, 0, 16, 1.4),
+      new THREE.PointLight(0xff3a8c, 0, 11, 1.6),
+    ]
+    const lp = [[0, 3.4, -3], [-4.5, 3.4, 3], [4.5, 3.4, 3], [0, 3.1, -6.5]]
+    this.roomLights.forEach((l, i) => {
+      l.position.set(...lp[i])
+      this.scene.add(l)
+    })
+    this.roomLightGain = 0
+  }
+
+  /** Neon signs need the display font, so they are drawn the first time the room is shown. */
+  ensureSigns() {
+    if (this.signs) return
+    const neon = (text, color, w, h) =>
+      canvasTex(w, h, (g) => {
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.font = `${h * 0.62}px 'Bangers', Impact, sans-serif`
+        g.lineJoin = 'round'
+        g.shadowColor = color
+        g.shadowBlur = 30
+        g.strokeStyle = color
+        g.lineWidth = 9
+        g.strokeText(text, w / 2, h / 2)
+        g.shadowBlur = 8
+        g.fillStyle = '#fff'
+        g.fillText(text, w / 2, h / 2)
+      })
+    const mk = (tex, w, h) => {
+      const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, toneMapped: false, depthWrite: false, fog: false })
+      this.roomDisposables.push(tex, m)
+      return new THREE.Mesh(new THREE.PlaneGeometry(w, h), m)
+    }
+    const sign = mk(neon('LONGBOX COMICS', '#ff3a8c', 1024, 256), 6.4, 1.6)
+    sign.position.set(0, 3.35, ROOM.back + 0.05)
+    const pay = mk(neon('CHECKOUT', '#2fd6e6', 512, 160), 1.6, 0.5)
+    pay.position.set(4.1, 2.2, 5)
+    this.room.add(sign, pay)
+    this.signs = [sign, pay]
+  }
+
+  get roomActive() {
+    return this.mode === 'room' || (this.mode === 'detail' && this.base === 'room')
+  }
+
+  // ---- public API --------------------------------------------------------
+
+  setComics(comics) {
+    for (const b of this.books.values()) {
+      this.bookGroup.remove(b.group)
+      b.dispose()
+    }
+    this.books.clear()
+    const aniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+    for (const comic of comics) {
+      const b = new ComicBook(comic, aniso)
+      b.group.rotation.order = 'YXZ'
+      this.books.set(comic.id, b)
+      this.bookGroup.add(b.group)
+    }
+    this.heroIds = [...comics].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, HERO_SLOTS.length).map((c) => c.id)
+    this.layout()
+    // intro: books fly in from below/behind
+    for (const b of this.books.values()) {
+      b.group.position.set(b.tgt.x, b.tgt.y - 3, b.tgt.z - 9)
+      b.group.rotation.set(0.4, b.tgt.ry + 1.2, b.tgt.rz)
+    }
+  }
+
+  setMode(mode, base = 'shelf') {
+    if (this.mode === mode && this.base === base) return
+    const wasRoom = this.roomActive
+    this.mode = mode
+    this.base = base
+    if (mode === 'shelf') this.lastScroll = NaN
+    if (this.roomActive && !wasRoom) this.ensureSigns()
+    this.layout()
+  }
+
+  setOrder(ids) {
+    this.order = ids
+    this.orderSet = new Set(ids)
+    this.scrollTarget = 0
+    this.layout()
+  }
+
+  setSelected(id) {
+    if (this.selectedId !== id) {
+      this.books.get(this.selectedId)?.setOpen(0)
+      this.spin = 0
+    }
+    this.selectedId = id
+    this.layout()
+  }
+
+  /** 0 closed, 1 cover open, 2 first page turned (applies to the selected book). */
+  setOpen(level) {
+    this.books.get(this.selectedId)?.setOpen(level)
+  }
+
+  setPanel(px) {
+    this.panelPx = px
+    this.layout()
+  }
+
+  setRtl(rtl) {
+    this.rtl = rtl
+    this.layout()
+  }
+
+  setPaused(paused) {
+    if (paused === this.paused) return
+    this.paused = paused
+    this.canvas.style.visibility = paused ? 'hidden' : ''
+    if (paused) this.renderer.setAnimationLoop(null)
+    else {
+      this.clock.getDelta()
+      this.renderer.setAnimationLoop(this.tick)
+    }
+  }
+
+  /** On-screen movement buttons (touch devices) for the shop room. */
+  nudge(forward, side) {
+    this.moveWalk(forward, side)
+  }
+
+  /** Screen rectangle (CSS px) of a book, for the fly-to-cart animation. */
+  project(id) {
+    const b = this.books.get(id)
+    if (!b) return null
+    const r = this.canvas.getBoundingClientRect()
+    const p = new THREE.Vector3()
+    b.group.getWorldPosition(p)
+    const s = b.group.scale.x
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion)
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion)
+    const toScreen = (v) => {
+      const q = v.clone().project(this.camera)
+      return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height }
+    }
+    const c = toScreen(p)
+    const e = toScreen(p.clone().addScaledVector(right, 0.5 * s).addScaledVector(up, 0.75 * s))
+    const w = Math.abs(e.x - c.x) * 2
+    const h = Math.abs(e.y - c.y) * 2
+    return { x: c.x - w / 2, y: c.y - h / 2, width: w, height: h }
+  }
+
+  coverURL(id) {
+    return this.books.get(id)?.coverURL() ?? null
+  }
+
+  // ---- layout ------------------------------------------------------------
+
+  halfW(z) {
+    return Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * z * this.camera.aspect
+  }
+
+  layout() {
+    const aspect = this.camera.aspect
+    const wide = (this.wide = aspect > 1.15)
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))
+    const zForWidth = (hw) => hw / (tanHalf * aspect)
+
+    for (const b of this.books.values()) b.tgt.s = 0.001
+
+    if (this.mode === 'hero') {
+      const side = aspect > 1.5
+      this.camZTarget = Math.max(9, zForWidth(side ? 5.5 : 2.7))
+      const hw = this.halfW(this.camZTarget)
+      const k = side ? clamp(aspect / 2, 0.7, 1) : 0.7
+      const cx = side ? hw * 0.5 * (this.rtl ? -1 : 1) : 0
+      const cy = side ? 0 : -1.55
+      const mir = this.rtl && side ? -1 : 1
+      this.heroIds.forEach((id, i) => {
+        const b = this.books.get(id)
+        if (!b) return
+        const [x, y, z, rz, ry, s] = HERO_SLOTS[i]
+        Object.assign(b.tgt, { x: cx + x * k * mir, y: cy + y * k, z, rx: 0, ry: ry * mir, rz: rz * mir, s: s * k, sx: 0, sz: 0 })
+      })
+      return
+    }
+
+    if (this.roomActive) this.layoutRoom()
+    else this.layoutShelf(wide, zForWidth)
+    // the detail panel is a side card only where the CSS says so (aspect > 3/2), else a bottom sheet
+    if (this.mode === 'detail') this.placeSelected(aspect > 1.5, tanHalf)
+  }
+
+  layoutShelf(wide, zForWidth) {
+    const rows = 2
+    const n = this.order.length
+    const cols = Math.max(1, Math.ceil(n / rows))
+    const sp = 1.62
+    const rowGap = 2.05
+    this.camZTarget = Math.max(9, zForWidth(wide ? 5.2 : 2.1))
+    const hw = this.halfW(this.camZTarget)
+    const total = (cols - 1) * sp
+    const overflow = Math.max(0, total - (2 * hw - 2.4))
+    this.maxScroll = overflow / 2
+    this.scrollTarget = clamp(this.scrollTarget, -this.maxScroll, this.maxScroll)
+    const R = 15
+    const baseY = wide ? -0.15 : -1.1
+
+    this.order.forEach((id, i) => {
+      const b = this.books.get(id)
+      if (!b) return
+      const col = Math.floor(i / rows)
+      const row = i % rows
+      const x = col * sp - total / 2 - this.scroll
+      const a = x / R
+      const y = baseY + (row === 0 ? 1 : -1) * (rowGap / 2)
+      Object.assign(b.tgt, { x: R * Math.sin(a), y, z: R * (1 - Math.cos(a)) - 0.4, rx: 0, ry: -a, rz: 0, s: 1, sx: 0, sz: 0 })
+    })
+    if (this.mode === 'detail') {
+      for (const b of this.books.values()) {
+        if (b.tgt.s > 0.01) {
+          b.tgt.z -= 5.5
+          b.tgt.s = 0.85
+        }
+      }
+    }
+  }
+
+  layoutRoom() {
+    this.camZTarget = 9
+    const ids = this.order.filter((id) => this.books.has(id))
+    const n = ids.length
+    // split across left / back / right walls
+    const counts = [Math.floor(n / 3), Math.floor(n / 3), Math.floor(n / 3)]
+    for (let i = 0; i < n % 3; i++) counts[[1, 0, 2][i]]++
+    const sp = 1.6
+    const tierY = [1.0, 2.5]
+    const S = 0.85
+    const lean = -0.07
+    let cursor = 0
+    const planks = []
+    const walls = [
+      { c: counts[0], ry: Math.PI / 2, pos: (k, cols) => [-ROOM.halfW + 0.36, -1.2 + ((cols - 1) / 2 - k) * sp], span: 'z' },
+      { c: counts[1], ry: 0, pos: (k, cols) => [(k - (cols - 1) / 2) * sp, ROOM.back + 0.36], span: 'x' },
+      { c: counts[2], ry: -Math.PI / 2, pos: (k, cols) => [ROOM.halfW - 0.36, -1.2 + (k - (cols - 1) / 2) * sp], span: 'z' },
+    ]
+    for (const w of walls) {
+      if (!w.c) continue
+      const cols = Math.ceil(w.c / 2)
+      for (let k = 0; k < w.c; k++) {
+        const b = this.books.get(ids[cursor++])
+        const col = Math.floor(k / 2)
+        const tier = k % 2
+        const [x, z] = w.pos(col, cols)
+        Object.assign(b.tgt, { x, y: tierY[tier], z, rx: lean, ry: w.ry, rz: 0, s: S, sx: 0, sz: 0 })
+      }
+      const len = cols * sp + 0.5
+      for (const ty of tierY) planks.push({ w, len, y: ty - 0.75 * S - 0.04, cols })
+    }
+    this.rebuildPlanks(planks)
+  }
+
+  rebuildPlanks(planks) {
+    for (const c of [...this.planks.children]) {
+      this.planks.remove(c)
+      c.geometry.dispose()
+    }
+    for (const { w, len, y, cols } of planks) {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w.span === 'x' ? len : 0.55, 0.07, w.span === 'z' ? len : 0.55), this.plankMat)
+      const [x, z] = w.pos((cols - 1) / 2, cols)
+      mesh.position.set(w.span === 'x' ? x : x + (w.ry > 0 ? -0.09 : 0.09), y, w.span === 'z' ? z : z + 0.09)
+      this.planks.add(mesh)
+    }
+  }
+
+  placeSelected(wide, tanHalf) {
+    const sel = this.books.get(this.selectedId)
+    if (!sel) return
+    const mir = this.rtl ? -1 : 1
+    if (this.base === 'room') {
+      // float the book in front of the (frozen) camera, shifted away from the panel
+      const { x: cx, z: cz, yaw } = this.walkT
+      const dist = 3.1
+      const f = [-Math.sin(yaw), -Math.cos(yaw)]
+      const r = [Math.cos(yaw), -Math.sin(yaw)]
+      const hwDist = tanHalf * dist * this.camera.aspect
+      const shift = wide ? hwDist * (this.panelPx / this.host.clientWidth) * mir : 0
+      const s = wide ? clamp(this.host.clientHeight / 560, 1.0, 1.6) : 1.1
+      const lift = wide ? 0 : tanHalf * dist * 0.45
+      Object.assign(sel.tgt, {
+        x: cx + f[0] * dist - r[0] * shift, y: ROOM.eye + lift, z: cz + f[1] * dist - r[1] * shift,
+        rx: 0, ry: yaw, rz: 0, s, sx: r[0], sz: r[1],
+      })
+      return
+    }
+    const hwD = this.halfW(this.camZTarget)
+    let x = 0
+    let y = 0.1
+    let s = 2.3
+    if (wide) {
+      const free = Math.max(0, this.host.clientWidth - this.panelPx)
+      x = (free / this.host.clientWidth - 1) * hwD * mir
+      s = clamp(this.host.clientHeight / 380, 1.5, 2.5)
+    } else {
+      // bottom sheet covers roughly the lower 50% of the screen
+      const H = this.host.clientHeight
+      const tanH = tanHalf * this.camZTarget
+      const freeBottom = H * 0.5
+      const centerPx = (76 + freeBottom) / 2
+      y = (1 - (2 * centerPx) / H) * tanH
+      s = clamp((((freeBottom - 140) / H) * 2 * tanH) / BOOK.h, 1.0, 2)
+    }
+    Object.assign(sel.tgt, { x, y, z: 1.2, rx: 0, ry: 0, rz: 0, s, sx: 1, sz: 0 })
+  }
+
+  // ---- interaction -------------------------------------------------------
+
+  moveWalk(forward, side) {
+    const w = this.walkT
+    w.x = clamp(w.x + -Math.sin(w.yaw) * forward + Math.cos(w.yaw) * side, -WALK_LIMIT.x, WALK_LIMIT.x)
+    w.z = clamp(w.z + -Math.cos(w.yaw) * forward - Math.sin(w.yaw) * side, WALK_LIMIT.zMin, WALK_LIMIT.zMax)
+  }
+
+  bind() {
+    this.ro = new ResizeObserver(() => this.resize())
+    this.ro.observe(this.host)
+
+    this.onMove = (e) => {
+      this.setPointer(e)
+      this.ptrActive = e.target === this.canvas || Boolean(this.drag)
+      if (this.drag) {
+        const dx = e.clientX - this.drag.x
+        const dy = e.clientY - this.drag.y
+        this.drag.total += Math.abs(dx) + Math.abs(dy)
+        this.drag.x = e.clientX
+        this.drag.y = e.clientY
+        if (this.drag.total > 6) this.drag.moved = true
+        if (this.drag.moved) {
+          if (this.mode === 'shelf') {
+            const unit = (2 * this.halfW(this.camZ)) / this.host.clientWidth
+            this.scrollTarget = clamp(this.scrollTarget - dx * unit, -this.maxScroll, this.maxScroll)
+          } else if (this.mode === 'detail') {
+            this.spin += dx * 0.007
+          } else if (this.mode === 'room') {
+            this.walkT.yaw = clamp(this.walkT.yaw + dx * 0.004, -1.9, 1.9)
+            this.walkT.pitch = clamp(this.walkT.pitch + dy * 0.003, -0.4, 0.4)
+          }
+        }
+      }
+      this.handlers.onPointer?.(e.clientX, e.clientY)
+    }
+    this.onDown = (e) => {
+      if (e.target !== this.canvas) return
+      this.setPointer(e)
+      this.ptrActive = true
+      this.pick()
+      this.drag = { x: e.clientX, y: e.clientY, total: 0, moved: false }
+      this.canvas.setPointerCapture?.(e.pointerId)
+    }
+    this.onUp = (e) => {
+      const d = this.drag
+      this.drag = null
+      if (!d) return
+      this.canvas.releasePointerCapture?.(e.pointerId)
+      if (d.moved) return
+      this.setPointer(e)
+      this.pick()
+      if (this.hoverCounter && this.mode === 'room') {
+        this.handlers.onCounter?.()
+      } else if (this.hovered) {
+        if (e.shiftKey && this.mode !== 'detail') this.handlers.onQuickAdd?.(this.hovered.id)
+        else if (this.mode !== 'detail' || this.hovered.id !== this.selectedId) this.handlers.onSelect?.(this.hovered.id)
+      } else if (this.mode === 'detail') {
+        this.handlers.onBackground?.()
+      }
+    }
+    this.onLeave = () => {
+      this.ptrActive = false
+    }
+    this.onWheel = (e) => {
+      if (this.mode === 'shelf') {
+        this.scrollTarget = clamp(this.scrollTarget + (e.deltaY + e.deltaX) * 0.012, -this.maxScroll, this.maxScroll)
+      } else if (this.mode === 'room') {
+        this.moveWalk(-e.deltaY * 0.004, 0)
+      }
+    }
+    const typing = (e) => /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)
+    this.onKey = (e) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return
+      const k = e.key.toLowerCase()
+      if (this.mode === 'shelf') {
+        if (k === 'arrowright') this.scrollTarget = clamp(this.scrollTarget + 1.6, -this.maxScroll, this.maxScroll)
+        if (k === 'arrowleft') this.scrollTarget = clamp(this.scrollTarget - 1.6, -this.maxScroll, this.maxScroll)
+      }
+      if (this.mode === 'room' && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+        this.keys.add(k)
+        e.preventDefault()
+      }
+      if (k === 'a' && this.mode !== 'room' && this.mode !== 'detail' && this.hovered) this.handlers.onQuickAdd?.(this.hovered.id)
+    }
+    this.onKeyUp = (e) => this.keys.delete(e.key.toLowerCase())
+    this.onBlur = () => this.keys.clear()
+    window.addEventListener('pointermove', this.onMove)
+    window.addEventListener('pointerup', this.onUp)
+    window.addEventListener('pointercancel', this.onUp)
+    window.addEventListener('keydown', this.onKey)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('blur', this.onBlur)
+    this.canvas.addEventListener('pointerdown', this.onDown)
+    this.canvas.addEventListener('pointerleave', this.onLeave)
+    this.canvas.addEventListener('wheel', this.onWheel, { passive: true })
+  }
+
+  setPointer(e) {
+    const r = this.canvas.getBoundingClientRect()
+    this.ptr.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1))
+  }
+
+  interactive(b) {
+    if (b.group.scale.x < 0.2) return false
+    if (this.mode === 'detail') return b.id === this.selectedId
+    if (this.mode === 'hero') return this.heroIds.includes(b.id)
+    return this.orderSet.has(b.id)
+  }
+
+  pick() {
+    this.ray.setFromCamera(this.ptr, this.camera)
+    const meshes = []
+    for (const b of this.books.values()) if (this.interactive(b)) meshes.push(...b.meshes)
+    if (this.mode === 'room') meshes.push(...this.counterMeshes)
+    const hit = this.ray.intersectObjects(meshes, false)[0]
+    const prev = this.hovered
+    this.hoverCounter = Boolean(hit?.object.userData.counter)
+    this.hovered = hit && !this.hoverCounter ? hit.object.userData.book : null
+    if (this.hovered) {
+      const p = this.hovered.holder.worldToLocal(hit.point.clone())
+      this.hovered.tilt.x = clamp(p.y / (BOOK.h / 2), -1, 1) * 0.2
+      this.hovered.tilt.y = -clamp(p.x / (BOOK.w / 2), -1, 1) * 0.28
+    }
+    if (prev !== this.hovered) this.handlers.onHover?.(this.hovered?.comic ?? null)
+  }
+
+  resize() {
+    const w = Math.max(1, this.host.clientWidth)
+    const h = Math.max(1, this.host.clientHeight)
+    this.renderer.setSize(w, h)
+    this.camera.aspect = w / h
+    this.camera.updateProjectionMatrix()
+    const dpr = this.renderer.getPixelRatio()
+    this.bg.material.uniforms.uRes.value.set(w * dpr, h * dpr)
+    this.layout()
+  }
+
+  // ---- frame loop --------------------------------------------------------
+
+  tick = () => {
+    const dt = Math.min(this.clock.getDelta(), 0.05)
+    const t = this.clock.elapsedTime
+    const calm = this.reduced
+    const inRoom = this.roomActive
+
+    this.sp.set(damp(this.sp.x, this.ptr.x, 4, dt), damp(this.sp.y, this.ptr.y, 4, dt))
+
+    if (this.mode === 'shelf') {
+      this.scroll = damp(this.scroll, this.scrollTarget, calm ? 20 : 7, dt)
+      if (Math.abs(this.scroll - this.lastScroll) > 1e-4 || Number.isNaN(this.lastScroll)) {
+        this.lastScroll = this.scroll
+        this.layout()
+      }
+    }
+    this.spinCur = damp(this.spinCur, this.spin, 8, dt)
+
+    // walking
+    if (this.mode === 'room' && this.keys.size) {
+      const k = this.keys
+      const f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0)
+      const s = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0)
+      if (f || s) this.moveWalk(f * dt * 3.4, s * dt * 3.4)
+    }
+    const wk = calm ? 30 : 7
+    for (const key of ['x', 'z', 'yaw', 'pitch']) this.walk[key] = damp(this.walk[key], this.walkT[key], wk, dt)
+
+    if (this.ptrActive && !this.drag?.moved) this.pick()
+    else if (!this.ptrActive && (this.hovered || this.hoverCounter) && !this.drag) {
+      this.hovered = null
+      this.hoverCounter = false
+      this.handlers.onHover?.(null)
+    }
+
+    // books
+    for (const b of this.books.values()) {
+      const T = b.tgt
+      const g = b.group
+      const isSel = this.mode === 'detail' && b.id === this.selectedId
+      b.update(dt, t, calm)
+      const closed = 1 - clamp(b.openCur, 0, 1)
+      let ty = T.y
+      let rz = T.rz
+      let ry = T.ry
+      if (!calm && this.mode === 'hero') {
+        ty += Math.sin(t * 0.8 + b.phase) * 0.1
+        rz += Math.sin(t * 0.5 + b.phase) * 0.03
+        ry += Math.sin(t * 0.4 + b.phase) * 0.12
+      }
+      let tx = T.x
+      let tz = T.z
+      if (isSel) {
+        ry += (calm ? 0 : Math.sin(t * 0.6) * 0.18 * closed) + this.spinCur
+        ty += calm ? 0 : Math.sin(t * 1.1) * 0.05
+        const shift = 0.5 * T.s * clamp(b.openCur, 0, 1)
+        tx += T.sx * shift
+        tz += T.sz * shift
+      }
+      b.hover = damp(b.hover, b === this.hovered && !isSel ? 1 : 0, 10, dt)
+      const k = calm ? 20 : 6
+      g.position.x = damp(g.position.x, tx, k, dt)
+      g.position.y = damp(g.position.y, ty, k, dt)
+      g.position.z = damp(g.position.z, tz, k, dt)
+      g.rotation.x = damp(g.rotation.x, T.rx, k, dt)
+      g.rotation.y = damp(g.rotation.y, ry, k, dt)
+      g.rotation.z = damp(g.rotation.z, rz, k, dt)
+      g.scale.setScalar(damp(g.scale.x, T.s * (1 + b.hover * 0.07), k, dt))
+      b.tiltCur.x = damp(b.tiltCur.x, b.tilt.x * b.hover, 10, dt)
+      b.tiltCur.y = damp(b.tiltCur.y, b.tilt.y * b.hover, 10, dt)
+      b.holder.rotation.set(b.tiltCur.x, b.tiltCur.y, 0)
+      b.holder.position.z = b.hover * 0.45
+      g.visible = g.scale.x > 0.02
+    }
+
+    // camera + room visibility
+    this.room.visible = inRoom
+    this.bg.visible = !inRoom
+    this.confetti.visible = !inRoom
+    this.roomLightGain = damp(this.roomLightGain, inRoom ? 1 : 0, 5, dt)
+    const lightPeak = [16, 16, 16, 9]
+    this.roomLights.forEach((l, i) => (l.intensity = lightPeak[i] * this.roomLightGain))
+
+    if (inRoom) {
+      this.camera.position.set(this.walk.x, ROOM.eye, this.walk.z)
+      this.camera.rotation.set(this.walk.pitch, this.walk.yaw, 0)
+    } else {
+      this.camZ = damp(this.camZ, this.camZTarget, 3.5, dt)
+      const par = this.mode === 'detail' ? 0.5 : 1
+      this.camera.position.set(this.sp.x * 0.55 * par, this.sp.y * 0.3 * par, this.camZ)
+      this.camera.lookAt(0, 0, 0)
+    }
+
+    // background + confetti
+    const u = this.bg.material.uniforms
+    u.uTime.value = calm ? 0 : t
+    u.uPtr.value.set(this.sp.x * 0.5 + 0.5, this.sp.y * 0.5 + 0.5)
+    this.mood = damp(this.mood, this.mode === 'hero' ? 0 : 1, 2.5, dt)
+    u.uMood.value = this.mood
+    if (!calm && !inRoom) {
+      const p = this.confetti.geometry.attributes.position
+      for (let i = 0; i < p.count; i++) {
+        let y = p.getY(i) + dt * (0.15 + (i % 5) * 0.05)
+        if (y > 6.5) y = -6.5
+        p.setY(i, y)
+        p.setX(i, p.getX(i) + Math.sin(t * 0.4 + i) * dt * 0.08)
+      }
+      p.needsUpdate = true
+    }
+
+    const cur = this.hovered || this.hoverCounter ? 'pointer' : this.drag?.moved ? 'grabbing' : this.mode === 'hero' ? 'default' : 'grab'
+    if (this.canvas.style.cursor !== cur) this.canvas.style.cursor = cur
+
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  dispose() {
+    this.renderer.setAnimationLoop(null)
+    this.ro.disconnect()
+    window.removeEventListener('pointermove', this.onMove)
+    window.removeEventListener('pointerup', this.onUp)
+    window.removeEventListener('pointercancel', this.onUp)
+    window.removeEventListener('keydown', this.onKey)
+    window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('blur', this.onBlur)
+    this.canvas.removeEventListener('pointerdown', this.onDown)
+    this.canvas.removeEventListener('pointerleave', this.onLeave)
+    this.canvas.removeEventListener('wheel', this.onWheel)
+    for (const b of this.books.values()) b.dispose()
+    this.books.clear()
+    this.room.traverse((o) => o.geometry?.dispose())
+    this.roomDisposables.forEach((d) => d.dispose())
+    this.confetti.geometry.dispose()
+    this.confetti.material.dispose()
+    this.confettiTex.dispose()
+    this.bg.geometry.dispose()
+    this.bg.material.dispose()
+    this.envTex.dispose()
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()
+    this.canvas.remove()
+  }
+}
