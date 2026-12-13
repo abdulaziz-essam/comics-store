@@ -45,6 +45,7 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false)
   const [checkout, setCheckout] = useState(false)
   const [account, setAccount] = useState(false)
+  const [bgStyle, setBgStyle] = useState(() => localStorage.getItem('longbox-bg') || 'city')
   const [colTab, setColTab] = useState('all')
   const [openLvl, setOpenLvl] = useState(0)
   const [bump, setBump] = useState(0)
@@ -289,6 +290,7 @@ export default function App() {
           panelPx={460}
           rtl={rtl}
           theme={view}
+          bgStyle={bgStyle}
           paused={view === 'admin'}
           handlers={handlers}
           onReady={() => setReady(true)}
@@ -315,6 +317,11 @@ export default function App() {
         user={user}
         source={source}
         isAdmin={user?.role === 'admin'}
+        bgStyle={bgStyle}
+        setBgStyle={(b) => {
+          setBgStyle(b)
+          localStorage.setItem('longbox-bg', b)
+        }}
       />
 
       <main className="overlay">

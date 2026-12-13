@@ -8,7 +8,7 @@ const Icon = ({ d, children }) => (
   </svg>
 )
 
-export default function Header({ view, go, cartCount, bump, cartRef, onCart, onAccount, user, source, isAdmin }) {
+export default function Header({ view, go, cartCount, bump, cartRef, onCart, onAccount, user, source, isAdmin, bgStyle, setBgStyle }) {
   const { t, lang, setLang } = useI18n()
   const [menu, setMenu] = useState(false)
   const [sound, setSoundState] = useState(isSoundOn)
@@ -73,6 +73,14 @@ export default function Header({ view, go, cartCount, bump, cartRef, onCart, onA
                 <div className="seg" role="group" aria-label={t('set.language')}>
                   <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')} lang="en">English</button>
                   <button className={lang === 'ar' ? 'on' : ''} onClick={() => setLang('ar')} lang="ar">العربية</button>
+                </div>
+              </div>
+              <div className="pop-row col">
+                <span>{t('set.bg')}</span>
+                <div className="seg" role="group" aria-label={t('set.bg')}>
+                  {['city', 'aurora', 'halftone'].map((b) => (
+                    <button key={b} className={bgStyle === b ? 'on' : ''} onClick={() => setBgStyle(b)}>{t(`bg.${b}`)}</button>
+                  ))}
                 </div>
               </div>
               <div className="pop-row">

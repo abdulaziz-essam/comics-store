@@ -453,3 +453,6 @@ input, textarea, select { font: inherit; }
   .nav button { padding: 6px 9px; font-size: 0.78rem; }
   .header { justify-content: space-between; padding: 0 10px; }
 }
+.pop-row.col { flex-direction: column; align-items: stretch; }
+.pop-row.col .seg { justify-content: space-between; }
+.pop-row.col .seg button { flex: 1; padding: 5px 6px; }

@@ -24,6 +24,7 @@ const BG_FRAG = /* glsl */ `
   uniform vec3 uInk1;
   uniform vec3 uInk2;
   uniform vec3 uGlow;
+  uniform float uStyle;
   varying vec2 vUv;
 
   float screen(vec2 p, float ang, float r) {
@@ -33,7 +34,7 @@ const BG_FRAG = /* glsl */ `
   }
   float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 
-  void main() {
+  vec3 halftoneStyle() {
     float aspect = uRes.x / uRes.y;
     float cell = uRes.y / 40.0;
     vec2 px = vUv * uRes / cell;
@@ -63,7 +64,81 @@ const BG_FRAG = /* glsl */ `
     col = mix(col, uInk2, d2 * 0.5);
 
     col *= mix(0.5, 1.0, smoothstep(1.25, 0.25, distance(vUv, vec2(0.5))));
-    col += (hash(vUv * uRes + uTime) - 0.5) * 0.028; // grain
+    return col;
+  }
+
+  float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float fbm(vec2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
+    return v;
+  }
+
+  // flowing aurora ribbons over a starfield
+  vec3 auroraStyle() {
+    float aspect = uRes.x / uRes.y;
+    vec2 q = vec2(vUv.x * aspect, vUv.y);
+    float t = uTime * 0.04;
+    vec3 col = mix(uBot, uTop, smoothstep(0.0, 1.0, vUv.y));
+    float a = fbm(q * vec2(1.4, 2.2) + vec2(t, -t * 0.6));
+    float b = fbm(q * vec2(2.0, 3.0) + a * 1.6 - vec2(0.0, t));
+    float ribbon = smoothstep(0.38, 0.8, b) * smoothstep(0.1, 0.55, vUv.y) * smoothstep(1.05, 0.55, vUv.y);
+    col += uInk1 * ribbon * 0.75;
+    col += uInk2 * smoothstep(0.45, 0.9, a) * smoothstep(0.9, 0.3, vUv.y) * 0.5;
+    col += uGlow * smoothstep(0.9, 0.0, length(vec2((vUv.x - 0.5) * aspect, vUv.y - 0.3))) * 0.25;
+    // stars
+    vec2 sp = vUv * uRes / 7.0;
+    float st = step(0.985, hash(floor(sp))) * (0.5 + 0.5 * sin(uTime * 1.5 + hash(floor(sp)) * 40.0));
+    col += vec3(1.0) * st * (1.0 - ribbon) * 0.8;
+    return col * mix(0.6, 1.0, smoothstep(1.2, 0.3, distance(vUv, vec2(0.5))));
+  }
+
+  // night skyline: parallax layers of lit buildings against a glowing horizon and a moon
+  vec3 cityStyle() {
+    float aspect = uRes.x / uRes.y;
+    vec3 horizon = mix(uGlow, uInk1, 0.35);
+    vec3 col = mix(horizon * 0.85, uBot, smoothstep(0.0, 0.42, vUv.y));
+    col = mix(col, uTop, smoothstep(0.3, 1.0, vUv.y));
+    vec2 mp = vec2((vUv.x - 0.78) * aspect, vUv.y - 0.74);
+    float md = length(mp);
+    col += uGlow * smoothstep(0.55, 0.0, md) * 0.35;
+    col = mix(col, mix(uInk2, vec3(1.0), 0.6), smoothstep(0.075, 0.07, md));
+    vec2 sp = vUv * uRes / 5.0;
+    float tw = 0.6 + 0.4 * sin(uTime * 1.3 + hash(floor(sp)) * 50.0);
+    col += vec3(1.0) * step(0.993, hash(floor(sp))) * smoothstep(0.45, 0.85, vUv.y) * tw * 0.8;
+    vec3 dark = uBot * 0.12 + uTop * 0.04;
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k); // 0 far ... 2 near
+      float scale = 8.0 - fk * 2.2;
+      float x = vUv.x * aspect * scale + fk * 7.3 + uPtr.x * (0.15 + fk * 0.25) + uTime * 0.004 * (fk + 1.0);
+      float id = floor(x);
+      float h = (0.13 + 0.3 * hash(vec2(id, fk * 13.1))) * (0.75 + fk * 0.2);
+      float top = h - 0.02 + fk * 0.0;
+      if (vUv.y < top) {
+        vec3 wall = mix(horizon * 0.5, dark, 0.5 + fk * 0.25);
+        float rows = 34.0 + fk * 8.0;
+        float wx = fract(x * 4.0);
+        float wy = fract(vUv.y * rows);
+        vec2 cell = vec2(floor(x * 4.0), floor(vUv.y * rows));
+        float lit = step(0.66 - fk * 0.05, hash(cell + id * 3.7 + fk * 19.0));
+        lit *= step(0.18, wx) * step(wx, 0.82) * step(0.22, wy) * step(wy, 0.78);
+        lit *= 0.7 + 0.3 * sin(uTime * 0.6 + hash(cell) * 30.0);
+        vec3 win = mix(uInk2, uInk1, hash(cell + 5.0));
+        wall += win * lit * (0.55 + fk * 0.3);
+        col = wall;
+      }
+    }
+    col += uGlow * smoothstep(0.18, 0.0, vUv.y) * 0.18;
+    return col * mix(0.65, 1.0, smoothstep(1.25, 0.3, distance(vUv, vec2(0.5))));
+  }
+
+  void main() {
+    vec3 col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : cityStyle();
+    col += (hash(vUv * uRes + uTime) - 0.5) * 0.025; // grain
     gl_FragColor = vec4(col, 1.0);
   }
 `
@@ -72,7 +147,7 @@ const THEMES = {
   // hero: sunset red and yellow
   home: { top: '#2a0a2e', bot: '#5b0f2a', ink1: '#ff4d3d', ink2: '#ffc83d', glow: '#ff7a3d' },
   // shop: electric cyan and violet
-  shop: { top: '#0b1040', bot: '#0b3a63', ink1: '#19d3f0', ink2: '#8b5cff', glow: '#2f7bff' },
+  shop: { top: '#070a2e', bot: '#0b2a5c', ink1: '#19d3f0', ink2: '#ffd86b', glow: '#ff7a59' },
   // collection: gold and hot pink on plum
   collection: { top: '#1c0b3a', bot: '#4a0f46', ink1: '#ffc83d', ink2: '#ff3d8b', glow: '#b04bff' },
   admin: { top: '#0d0a1a', bot: '#161030', ink1: '#5b4b9a', ink2: '#2f6f8f', glow: '#222050' },
@@ -158,6 +233,7 @@ export class Stage {
           uInk1: { value: new THREE.Color(THEMES.home.ink1) },
           uInk2: { value: new THREE.Color(THEMES.home.ink2) },
           uGlow: { value: new THREE.Color(THEMES.home.glow) },
+          uStyle: { value: 2 },
         },
       })
     )
@@ -432,6 +508,10 @@ export class Stage {
   setPanel(px) {
     this.panelPx = px
     this.layout()
+  }
+
+  setBgStyle(name) {
+    this.bg.material.uniforms.uStyle.value = { halftone: 0, aurora: 1, city: 2 }[name] ?? 2
   }
 
   setTheme(name) {
