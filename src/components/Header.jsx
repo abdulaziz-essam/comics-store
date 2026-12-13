@@ -47,7 +47,7 @@ export default function Header({ view, go, cartCount, bump, cartRef, onCart, onA
       <nav className="nav" aria-label={t('nav.label')}>
         <button className={view === 'home' ? 'on' : ''} onClick={() => go('home')}>{t('nav.home')}</button>
         <button className={view === 'shop' ? 'on' : ''} onClick={() => go('shop')}>{t('nav.shop')}</button>
-        <button className={view === 'room' ? 'on' : ''} onClick={() => go('room')}>{t('nav.room')}</button>
+        <button className={view === 'collection' ? 'on' : ''} onClick={() => go('collection')}>{t('nav.collection')}</button>
         {isAdmin && <button className={`admin-link ${view === 'admin' ? 'on' : ''}`} onClick={() => go('admin')}>{t('nav.admin')}</button>}
       </nav>
 

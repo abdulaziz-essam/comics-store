@@ -45,6 +45,7 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false)
   const [checkout, setCheckout] = useState(false)
   const [account, setAccount] = useState(false)
+  const [colTab, setColTab] = useState('all')
   const [openLvl, setOpenLvl] = useState(0)
   const [bump, setBump] = useState(0)
   const [toast, setToast] = useState('')
@@ -118,11 +119,15 @@ export default function App() {
   const view = route.view
   // "My collection": comics you saved with the heart or bought
   const collection = useMemo(() => comics.filter((c) => wishSet.has(c.id) || owned.includes(c.id)), [comics, wishSet, owned])
-  const order = useMemo(() => (view === 'room' ? collection.map((c) => c.id) : visible.map((c) => c.id)), [view, collection, visible])
-  const selected = (view === 'shop' || view === 'room') && route.id ? byId.get(route.id) ?? null : null
+  const shown = useMemo(
+    () => collection.filter((c) => (colTab === 'saved' ? wishSet.has(c.id) : colTab === 'bought' ? owned.includes(c.id) : true)),
+    [collection, colTab, wishSet, owned]
+  )
+  const order = useMemo(() => (view === 'collection' ? shown.map((c) => c.id) : visible.map((c) => c.id)), [view, collection, visible])
+  const selected = (view === 'shop' || view === 'collection') && route.id ? byId.get(route.id) ?? null : null
   const selectedId = selected?.id ?? null
-  const base = view === 'room' ? 'room' : 'shelf'
-  const mode = selected ? 'detail' : view === 'shop' ? 'shelf' : view === 'room' ? 'room' : 'hero'
+  const base = 'shelf'
+  const mode = selected ? 'detail' : view === 'shop' || view === 'collection' ? 'shelf' : 'hero'
 
   useEffect(() => setOpenLvl(0), [selectedId])
   useEffect(() => {
@@ -144,8 +149,8 @@ export default function App() {
   )
   const cartCount = cartItems.reduce((s, i) => s + i.qty, 0)
 
-  const open = useCallback((id) => go(view === 'room' ? 'room' : 'shop', id), [go, view])
-  const close = useCallback(() => go(view === 'room' ? 'room' : 'shop'), [go, view])
+  const open = useCallback((id) => go(view === 'collection' ? 'collection' : 'shop', id), [go, view])
+  const close = useCallback(() => go(view === 'collection' ? 'collection' : 'shop'), [go, view])
   const step = useCallback(
     (dir) => {
       if (!selectedId || !order.length) return
@@ -216,7 +221,7 @@ export default function App() {
 
   const share = async () => {
     try {
-      await navigator.clipboard.writeText(shareURL(view === 'room' ? 'room' : 'shop', selectedId))
+      await navigator.clipboard.writeText(shareURL(view === 'collection' ? 'collection' : 'shop', selectedId))
       say(t('toast.copied'))
     } catch {
       window.prompt(t('detail.share'), shareURL('shop', selectedId))
@@ -261,7 +266,6 @@ export default function App() {
         if (tipRef.current) tipRef.current.style.transform = `translate(${x + 16}px, ${y + 16}px)`
       },
       onQuickAdd: quickAdd,
-      onCounter: () => setCartOpen(true),
     }),
     [open, close, quickAdd]
   )
@@ -270,7 +274,6 @@ export default function App() {
     setCartOpen(false)
     setCheckout(true)
   }
-  const touch = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
   return (
     <div className={`app mode-${mode} view-${view}`}>
@@ -322,7 +325,7 @@ export default function App() {
           </Suspense>
         )}
 
-        {mode === 'shelf' && (
+        {mode === 'shelf' && view === 'shop' && (
           <>
             <ShopControls
               filter={filter}
@@ -344,22 +347,34 @@ export default function App() {
           </>
         )}
 
-        {mode === 'room' && (
+        {mode === 'shelf' && view === 'collection' && (
           <>
-            {collection.length === 0 && (
+            <div className="controls collection">
+              <h1 className="col-title">{t('col.title')}</h1>
+              <ul className="stats">
+                <li><b>{collection.length}</b><span>{t('col.comics')}</span></li>
+                <li><b>{collection.filter((c) => wishSet.has(c.id)).length}</b><span>{t('col.saved')}</span></li>
+                <li><b>{collection.filter((c) => owned.includes(c.id)).length}</b><span>{t('col.bought')}</span></li>
+                <li><b>{money(collection.reduce((s, c) => s + c.price, 0))}</b><span>{t('col.value')}</span></li>
+              </ul>
+              <div className="chips" role="tablist">
+                {['all', 'saved', 'bought'].map((k) => (
+                  <button key={k} role="tab" aria-selected={colTab === k} className={`chip big ${colTab === k ? 'on' : ''}`} onClick={() => setColTab(k)}>
+                    {t(`col.tab.${k}`)}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {shown.length === 0 && (
               <div className="room-empty">
-                <p>{t('room.empty')}</p>
+                <p>{collection.length === 0 ? t('room.empty') : t('col.emptyTab')}</p>
                 <button className="btn primary" onClick={() => go('shop')}>{t('cart.browse')}</button>
               </div>
             )}
-            <p className="room-hint" aria-hidden="true">{t(touch ? 'room.hintTouch' : 'room.hint')}</p>
-            {touch && (
-              <div className="dpad" role="group" aria-label={t('nav.room')}>
-                <button onPointerDown={() => stageRef.current?.nudge(0.5, 0)} aria-label={t('room.forward')}>▲</button>
-                <button onPointerDown={() => stageRef.current?.nudge(0, -0.5)} aria-label={t('room.left')}>◀</button>
-                <button onPointerDown={() => stageRef.current?.nudge(-0.5, 0)} aria-label={t('room.back')}>▼</button>
-                <button onPointerDown={() => stageRef.current?.nudge(0, 0.5)} aria-label={t('room.right')}>▶</button>
-              </div>
+            {shown.length > 6 && (
+              <p className="drag-hint" aria-hidden="true">
+                <span>←</span> {t('hint.drag')} <span>→</span>
+              </p>
             )}
           </>
         )}
@@ -385,7 +400,7 @@ export default function App() {
 
       {/* Keyboard / screen-reader access to the 3D shelf */}
       <ul className="sr-only" aria-label="Comics">
-        {(view === 'room' ? collection : visible).map((c) => (
+        {(view === 'collection' ? shown : visible).map((c) => (
           <li key={c.id}>
             <button onClick={() => open(c.id)}>
               {c.title} {c.subtitle} #{c.issue}, {money(c.price)}
@@ -394,7 +409,7 @@ export default function App() {
         ))}
       </ul>
 
-      {noGL && mode !== 'detail' && view !== 'admin' && view !== 'home' && <FallbackGrid comics={visible} onSelect={open} />}
+      {noGL && mode !== 'detail' && view !== 'admin' && view !== 'home' && <FallbackGrid comics={view === 'collection' ? shown : visible} onSelect={open} />}
 
       <div ref={tipRef} className={`tip ${tip && !selected ? 'show' : ''}`} aria-hidden="true">
         {tip && (
@@ -403,7 +418,7 @@ export default function App() {
             <span>
               #{tip.issue} · {tip.tiers ? `${t('detail.from')} ${money(tip.price)}` : money(tip.price)}
             </span>
-            {mode !== 'room' && <em>{t('hint.shift')}</em>}
+            <em>{t('hint.shift')}</em>
           </>
         )}
       </div>

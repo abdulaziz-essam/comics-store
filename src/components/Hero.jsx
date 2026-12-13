@@ -32,7 +32,7 @@ export default function Hero({ go, total }) {
           {t('hero.cta')}
           <Arrow />
         </button>
-        <button className="btn outline" onClick={() => go('room')}>
+        <button className="btn outline" onClick={() => go('collection')}>
           {t('hero.cta2')}
         </button>
       </div>
