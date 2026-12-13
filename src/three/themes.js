@@ -10,13 +10,13 @@ export const PAGE_THEMES = {
 
 // keyed by series slug (the comic title, lower-cased)
 export const CHARACTERS = {
-  batman: { style: 'city', fx: 1, top: '#04050a', bot: '#1b2233', ink1: '#8aa0b8', ink2: '#ffd83a', glow: '#3d5a73', accent: '#ffd83a' },
-  'spider-man': { style: 'city', fx: 2, top: '#2a0510', bot: '#0d1f6b', ink1: '#ff2d3d', ink2: '#4aa3ff', glow: '#d4203a', accent: '#e62429' },
-  'miles-morales': { style: 'city', fx: 2, top: '#0a0a0f', bot: '#3a0a14', ink1: '#e6203a', ink2: '#9a7cff', glow: '#a01028', accent: '#e62429' },
-  nightwing: { style: 'city', fx: 0, top: '#050a24', bot: '#0a2a66', ink1: '#2a9dff', ink2: '#9fdcff', glow: '#1a60d0', accent: '#2a9dff' },
-  'black-adam': { style: 'aurora', fx: 3, top: '#050505', bot: '#1a1204', ink1: '#c98a0a', ink2: '#ffe58a', glow: '#a87a10', accent: '#ffc83d' },
-  thor: { style: 'aurora', fx: 3, top: '#050a1c', bot: '#10204a', ink1: '#3b7fd8', ink2: '#e8f4ff', glow: '#3b6fd0', accent: '#5aa7ff' },
-  'iron-man': { style: 'aurora', fx: 4, top: '#1a0508', bot: '#4a0d10', ink1: '#d62a20', ink2: '#ffd05a', glow: '#ff7a30', accent: '#ff3b30' },
-  'captain-marvel': { style: 'aurora', fx: 5, top: '#0a1250', bot: '#7a1030', ink1: '#ffcf3a', ink2: '#4aa3ff', glow: '#ff4a5a', accent: '#ffcf3a' },
-  watchmen: { style: 'halftone', fx: 0, top: '#171200', bot: '#050400', ink1: '#ffd800', ink2: '#7a6a00', glow: '#ffd800', accent: '#ffd800' },
+  batman: { scene: 1, style: 'city', fx: 1, top: '#04050a', bot: '#1b2233', ink1: '#8aa0b8', ink2: '#ffd83a', glow: '#3d5a73', accent: '#ffd83a' },
+  'spider-man': { scene: 2, style: 'city', fx: 2, top: '#2a0510', bot: '#0d1f6b', ink1: '#ff2d3d', ink2: '#4aa3ff', glow: '#d4203a', accent: '#e62429' },
+  'miles-morales': { scene: 9, style: 'city', fx: 2, top: '#0a0a0f', bot: '#3a0a24', ink1: '#ff2d8b', ink2: '#9a7cff', glow: '#a01028', accent: '#e62429' },
+  nightwing: { scene: 7, style: 'city', fx: 0, top: '#050a24', bot: '#0a2a66', ink1: '#2a9dff', ink2: '#9fdcff', glow: '#1a60d0', accent: '#2a9dff' },
+  'black-adam': { scene: 4, style: 'aurora', fx: 3, top: '#0a0603', bot: '#3a1f06', ink1: '#d9941a', ink2: '#ffe58a', glow: '#d98a14', accent: '#ffc83d' },
+  thor: { scene: 3, style: 'aurora', fx: 3, top: '#050a1c', bot: '#10204a', ink1: '#3b7fd8', ink2: '#e8f4ff', glow: '#3b6fd0', accent: '#5aa7ff' },
+  'iron-man': { scene: 5, style: 'aurora', fx: 4, top: '#1a0508', bot: '#4a0d10', ink1: '#d62a20', ink2: '#ffd05a', glow: '#ff7a30', accent: '#ff3b30' },
+  'captain-marvel': { scene: 6, style: 'aurora', fx: 5, top: '#07042a', bot: '#2a0a4a', ink1: '#ffcf3a', ink2: '#4aa3ff', glow: '#ff4a8a', accent: '#ffcf3a' },
+  watchmen: { scene: 8, style: 'halftone', fx: 0, top: '#171200', bot: '#050400', ink1: '#ffd800', ink2: '#0a0a0a', glow: '#ffd800', accent: '#ffd800' },
 }

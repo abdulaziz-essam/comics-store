@@ -27,6 +27,7 @@ const BG_FRAG = /* glsl */ `
   uniform vec3 uGlow;
   uniform float uStyle;
   uniform float uFx;
+  uniform float uScene;
   uniform float uFxAmt;
   varying vec2 vUv;
 
@@ -228,10 +229,308 @@ const BG_FRAG = /* glsl */ `
     return col;
   }
 
+  // ---- detailed character scenes -------------------------------------------
+  float rainLayer(float slant, float dens, float speed) {
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    float u = (p.x + p.y * slant) * dens;
+    float id = floor(u);
+    float h = hash(vec2(id, 3.1));
+    float fx = abs(fract(u) - 0.5);
+    float y = fract(p.y * 0.9 + uTime * (speed + h * 0.5) + h * 7.0);
+    float streak = smoothstep(0.0, 0.02, y) * smoothstep(0.14, 0.02, y);
+    return streak * step(0.55, h) * smoothstep(0.16, 0.0, fx);
+  }
+
+  float vignette() { return mix(0.6, 1.0, smoothstep(1.25, 0.3, distance(vUv, vec2(0.5)))); }
+
+  // forked lightning; seed varies position, rate how often it strikes
+  vec3 boltFn(vec3 col, vec3 tint, float seed, float rate) {
+    float slot = floor(uTime * rate + seed * 3.0);
+    float ph = fract(uTime * rate + seed * 3.0);
+    float on = step(0.35, hash(vec2(slot, seed + 1.7)));
+    float env = exp(-ph * 11.0) * on;
+    float bx = 0.12 + 0.76 * hash(vec2(slot, seed + 2.3));
+    float jag = (fbm(vec2(vUv.y * 8.0, slot + seed)) - 0.5) * 0.24;
+    float d = abs(vUv.x - bx - jag * smoothstep(1.0, 0.25, vUv.y));
+    float fork = abs(vUv.x - bx - jag * 0.6 - (vUv.y - 0.55) * 0.35) * step(vUv.y, 0.55) * step(0.3, vUv.y);
+    float vis = smoothstep(0.1, 0.55, vUv.y);
+    float core = smoothstep(0.006, 0.0, d) * vis + smoothstep(0.004, 0.0, fork) * 0.7 * step(0.3, vUv.y);
+    float halo = smoothstep(0.1, 0.0, d) * vis * 0.4;
+    return col + tint * (core * 1.5 + halo) * env * uFxAmt + tint * env * 0.1 * uFxAmt;
+  }
+
+  vec3 skylineLayers(vec3 col, vec3 horizon, float spire, float winProb) {
+    float aspect = uRes.x / uRes.y;
+    vec3 dark = uBot * 0.1 + uTop * 0.04;
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float scale = 7.5 - fk * 2.2;
+      float x = vUv.x * aspect * scale + fk * 7.3 + uPtr.x * (0.15 + fk * 0.25);
+      float id = floor(x);
+      float fx = fract(x);
+      float h = (0.13 + 0.3 * hash(vec2(id, fk * 13.1))) * (0.75 + fk * 0.2);
+      float top = h - 0.02;
+      float sp = step(1.0 - spire, hash(vec2(id, fk * 5.7 + 1.0)));
+      float spireY = sp * pow(max(0.0, 1.0 - abs(fx - 0.5) * 2.0), 1.6) * (0.1 + 0.08 * hash(vec2(id, 9.0)));
+      float ant = step(0.82, hash(vec2(id, fk * 3.3))) * step(abs(fx - 0.5), 0.012) * 0.07; // antenna
+      if (vUv.y < top + spireY + ant) {
+        vec3 wall = mix(horizon * 0.5, dark, 0.5 + fk * 0.25);
+        float rows = 34.0 + fk * 8.0;
+        float wx = fract(x * 4.0);
+        float wy = fract(vUv.y * rows);
+        vec2 cell = vec2(floor(x * 4.0), floor(vUv.y * rows));
+        float lit = step(winProb - fk * 0.05, hash(cell + id * 3.7 + fk * 19.0));
+        lit *= step(0.18, wx) * step(wx, 0.82) * step(0.22, wy) * step(wy, 0.78) * step(vUv.y, top);
+        lit *= 0.7 + 0.3 * sin(uTime * 0.6 + hash(cell) * 30.0);
+        vec3 win = mix(uInk2, uInk1, hash(cell + 5.0));
+        wall += win * lit * (0.55 + fk * 0.3);
+        // roof edge light
+        wall += horizon * smoothstep(top - 0.006, top, vUv.y) * step(vUv.y, top + 0.002) * 0.3;
+        col = wall;
+      }
+      col = mix(col, horizon * 0.55, 0.1 * (1.0 - fk * 0.4) * (0.5 + 0.5 * fbm(vec2(vUv.x * aspect * 3.0 + uTime * 0.02, fk))));
+    }
+    return col;
+  }
+
+  vec3 sceneBatman() {
+    float aspect = uRes.x / uRes.y;
+    vec3 horizon = mix(uGlow, uInk1, 0.3);
+    vec3 col = mix(horizon * 0.55, uBot, smoothstep(0.0, 0.35, vUv.y));
+    col = mix(col, uTop, smoothstep(0.3, 1.0, vUv.y));
+    float cl = fbm(vec2(vUv.x * aspect * 1.3 + uTime * 0.015, vUv.y * 2.8));
+    col += uInk1 * smoothstep(0.45, 0.85, cl) * 0.14 * smoothstep(0.3, 0.9, vUv.y);
+    col = batSignal(col);
+    float slot = floor(uTime * 0.2);
+    col += uInk1 * step(0.6, hash(vec2(slot, 4.0))) * exp(-fract(uTime * 0.2) * 28.0) * 0.3;
+    col = skylineLayers(col, horizon, 0.7, 0.64);
+    col += vec3(0.55, 0.68, 0.85) * (rainLayer(0.25, 150.0, 1.3) * 0.35 + rainLayer(0.25, 90.0, 1.0) * 0.22);
+    return col * vignette();
+  }
+
+  vec3 sceneSpider() {
+    float aspect = uRes.x / uRes.y;
+    vec3 horizon = mix(uGlow, uInk1, 0.2);
+    vec3 col = mix(horizon * 0.9, uBot, smoothstep(0.0, 0.4, vUv.y));
+    col = mix(col, uTop, smoothstep(0.35, 1.0, vUv.y));
+    vec2 sc = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.22);
+    col += uInk2 * smoothstep(0.6, 0.0, length(sc)) * 0.18;
+    float cl = fbm(vec2(vUv.x * aspect * 2.0 - uTime * 0.02, vUv.y * 6.0));
+    col += uInk1 * smoothstep(0.5, 0.9, cl) * 0.12 * smoothstep(0.1, 0.5, vUv.y) * smoothstep(0.8, 0.4, vUv.y);
+    col = skylineLayers(col, horizon, 0.0, 0.6);
+    // spider-sense pulse
+    float r = length(vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5));
+    float pr = fract(r * 1.1 - uTime * 0.12);
+    col += uInk1 * smoothstep(0.025, 0.0, min(pr, 1.0 - pr)) * smoothstep(1.1, 0.2, r) * 0.28;
+    col = spiderWeb(col);
+    if (uScene > 8.5) { // Miles: spray-paint splatter
+      vec2 g = vUv * vec2(aspect, 1.0) * 6.0;
+      vec2 id = floor(g);
+      float hh = hash(id);
+      float d = length(fract(g) - 0.5 - (vec2(hash(id + 1.0), hash(id + 2.0)) - 0.5) * 0.5);
+      col += mix(uInk1, uInk2, hash(id + 3.0)) * step(0.82, hh) * smoothstep(0.12 * hh + 0.04, 0.0, d) * 0.45;
+    }
+    return col * vignette();
+  }
+
+  vec3 sceneThor() {
+    float aspect = uRes.x / uRes.y;
+    vec3 col = mix(uBot, uTop, smoothstep(0.0, 1.0, vUv.y));
+    float t = uTime * 0.025;
+    float c1 = fbm(vec2(vUv.x * aspect * 1.2 + t, vUv.y * 2.6));
+    float c2 = fbm(vec2(vUv.x * aspect * 2.0 - t * 1.6, vUv.y * 4.0 + 3.0));
+    col = mix(col, uInk1 * 0.4, smoothstep(0.42, 0.85, c1) * 0.75);
+    col = mix(col, uTop * 0.4, smoothstep(0.45, 0.8, c2) * 0.5);
+    col = boltFn(col, uInk2, 0.0, 0.5);
+    col = boltFn(col, uInk2, 1.0, 0.37);
+    // rainbow bridge
+    vec2 bc = vec2((vUv.x - 0.5) * aspect, vUv.y + 1.05);
+    float br = length(bc);
+    float band = smoothstep(0.045, 0.0, abs(br - 1.3));
+    float ang = atan(bc.y, bc.x);
+    vec3 rb = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + (br - 1.3) * 7.0));
+    col += rb * band * 0.5 + rb * smoothstep(0.2, 0.0, abs(br - 1.3)) * 0.07;
+    col += vec3(0.7, 0.8, 1.0) * (rainLayer(0.12, 160.0, 1.6) * 0.3 + rainLayer(0.12, 100.0, 1.2) * 0.2);
+    return col * vignette();
+  }
+
+  vec3 sceneBlackAdam() {
+    float aspect = uRes.x / uRes.y;
+    vec3 col = mix(uGlow * 0.55, uBot, smoothstep(0.0, 0.5, vUv.y));
+    col = mix(col, uTop, smoothstep(0.4, 1.0, vUv.y));
+    vec2 sc = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.4);
+    float sr = length(sc);
+    col += uInk2 * smoothstep(0.75, 0.0, sr) * 0.35;
+    col += uInk1 * step(0.5, fract(atan(sc.y, sc.x) * 9.0 / 3.14159 + uTime * 0.015)) * smoothstep(1.4, 0.1, sr) * 0.1;
+    col = mix(col, mix(uInk2, vec3(1.0), 0.5), smoothstep(0.13, 0.125, sr));
+    col = boltFn(col, uInk2, 2.0, 0.45);
+    // pyramids (far to near)
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float cx = (0.18 + fk * 0.34 + 0.05 * sin(fk * 4.0)) * aspect;
+      float w = 0.2 + 0.12 * fk;
+      float hgt = 0.2 + 0.1 * fk;
+      float base = 0.13 + 0.02 * fk;
+      float x = abs(vUv.x * aspect - cx);
+      float roofY = base + hgt * (1.0 - x / w);
+      float inP = step(x, w) * step(vUv.y, roofY) * step(base - 0.02, vUv.y);
+      float side = step(vUv.x * aspect, cx);
+      vec3 pc = mix(uBot * 0.35, uGlow * 0.35, side * 0.7 + 0.1) * (0.8 - fk * 0.12);
+      pc += uInk2 * smoothstep(0.01, 0.0, abs(vUv.y - roofY + x * 0.0)) * inP * 0.0;
+      col = mix(col, pc, inP);
+    }
+    // dunes
+    float dune = 0.1 + 0.035 * sin(vUv.x * aspect * 3.2 + 1.0) + 0.02 * sin(vUv.x * aspect * 7.0);
+    float inD = step(vUv.y, dune);
+    float ripple = 0.5 + 0.5 * sin(vUv.y * 220.0 + vUv.x * 30.0);
+    col = mix(col, mix(uBot * 0.3, uInk1 * 0.5, ripple * 0.3 + smoothstep(dune - 0.03, dune, vUv.y) * 0.5), inD);
+    // drifting sand
+    vec2 sg = vec2(vUv.x * aspect * 60.0 - uTime * 14.0, vUv.y * 40.0);
+    col += uInk2 * step(0.985, hash(floor(sg))) * smoothstep(0.55, 0.0, vUv.y) * 0.5;
+    return col * vignette();
+  }
+
+  vec3 sceneIronMan() {
+    float aspect = uRes.x / uRes.y;
+    vec3 col = mix(uBot, uTop, smoothstep(0.0, 1.0, vUv.y)) * 0.9;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    vec2 gg = abs(fract(p * vec2(10.0) ) - 0.5);
+    col += uInk2 * smoothstep(0.47, 0.5, max(gg.x, gg.y)) * 0.07;
+    vec2 gg2 = abs(fract(p * 40.0) - 0.5);
+    col += uInk1 * smoothstep(0.48, 0.5, max(gg2.x, gg2.y)) * 0.05;
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
+    float r = length(c);
+    float ang = atan(c.y, c.x);
+    float tau = 6.2832;
+    float seg1 = step(0.12, fract(ang / tau * 10.0 + uTime * 0.08)) * smoothstep(0.006, 0.0, abs(r - 0.25));
+    float seg2 = step(0.3, fract(ang / tau * 6.0 - uTime * 0.12)) * smoothstep(0.005, 0.0, abs(r - 0.31));
+    float ticks = step(0.85, fract(ang / tau * 72.0)) * step(0.33, r) * step(r, 0.355);
+    float inner = smoothstep(0.004, 0.0, abs(r - 0.15)) + smoothstep(0.003, 0.0, abs(r - 0.1)) * 0.7;
+    col += uInk2 * (seg1 + seg2 + ticks * 0.7 + inner) * 0.6;
+    col += uInk2 * smoothstep(0.2, 0.0, r) * 0.2 + uGlow * smoothstep(0.5, 0.0, r) * 0.12;
+    // crosshair
+    float cross = max(smoothstep(0.0015, 0.0, abs(c.x)) * step(0.36, abs(c.y)) * step(abs(c.y), 0.55), smoothstep(0.0015, 0.0, abs(c.y)) * step(0.36, abs(c.x)) * step(abs(c.x), 0.62));
+    col += uInk2 * cross * 0.5;
+    // brackets
+    float bx = min(vUv.x, 1.0 - vUv.x);
+    float by = min(vUv.y, 1.0 - vUv.y);
+    float br = step(abs(bx - 0.03), 0.0012) * step(by, 0.13) + step(abs(by - 0.03), 0.0012) * step(bx, 0.09) * 1.0;
+    col += uInk2 * br * 0.7;
+    // scan line
+    float sc = fract(uTime * 0.1);
+    col += uInk2 * smoothstep(0.012, 0.0, abs(vUv.y - sc)) * 0.18 + uInk1 * smoothstep(0.1, 0.0, vUv.y - sc) * step(sc, vUv.y) * 0.0;
+    // data bars
+    float inBars = step(0.9, vUv.x) * step(vUv.x, 0.975) * step(0.2, vUv.y) * step(vUv.y, 0.8);
+    float row = floor(vUv.y * 30.0);
+    float len = 0.2 + 0.8 * hash(vec2(row, floor(uTime * 1.2 + row)));
+    col += uInk2 * inBars * step((vUv.x - 0.9) / 0.075, len) * step(0.25, fract(vUv.y * 30.0)) * step(fract(vUv.y * 30.0), 0.7) * 0.45;
+    return col * vignette();
+  }
+
+  vec3 sceneCapMarvel() {
+    float aspect = uRes.x / uRes.y;
+    vec3 col = mix(uBot * 0.45, uTop, smoothstep(0.0, 1.0, vUv.y));
+    float n1 = fbm(vec2(vUv.x * aspect * 1.6 + uTime * 0.01, vUv.y * 2.0));
+    float n2 = fbm(vec2(vUv.x * aspect * 2.6 + 5.0, vUv.y * 3.5 - uTime * 0.012));
+    col += uGlow * smoothstep(0.4, 0.9, n1) * 0.45 + uInk2 * smoothstep(0.45, 0.9, n2) * 0.35;
+    vec2 sp = vUv * uRes / 6.0;
+    vec2 cell = floor(sp);
+    float sh = hash(cell);
+    float tw = 0.5 + 0.5 * sin(uTime * 1.6 + sh * 60.0);
+    float star = step(0.985, sh) * tw;
+    vec2 f = fract(sp) - 0.5;
+    col += vec3(1.0) * star * (0.7 + 0.5 * smoothstep(0.5, 0.0, min(abs(f.x), abs(f.y)) * 5.0)) * 0.8;
+    // planet limb
+    vec2 pc = vec2((vUv.x - 0.5) * aspect, vUv.y + 0.62);
+    float pr = length(pc);
+    float planet = smoothstep(0.9, 0.895, pr);
+    vec3 pcol = mix(uBot * 0.15, uInk2 * 0.5, fbm(pc * 5.0));
+    col = mix(col, pcol, planet);
+    col += uInk2 * smoothstep(0.03, 0.0, abs(pr - 0.9)) * 0.9 + uGlow * smoothstep(0.12, 0.0, pr - 0.9) * step(0.9, pr) * 0.4;
+    // photon star
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
+    float r = length(c);
+    float ang = atan(c.y, c.x);
+    float rays = pow(abs(cos(ang * 4.0 + uTime * 0.05)), 40.0) * 0.9 + pow(abs(cos(ang * 4.0 + 0.785 - uTime * 0.04)), 70.0) * 0.5;
+    col += uInk1 * rays * exp(-r * 2.6) * 0.8;
+    col += uInk1 * exp(-r * 6.0) * 0.5;
+    float pr2 = fract(r * 1.3 - uTime * 0.09);
+    col += uInk1 * smoothstep(0.02, 0.0, min(pr2, 1.0 - pr2)) * exp(-r * 2.2) * 0.35;
+    return col * vignette();
+  }
+
+  vec3 sceneNightwing() {
+    float aspect = uRes.x / uRes.y;
+    vec3 horizon = mix(uGlow, uInk1, 0.4);
+    vec3 col = mix(horizon * 0.7, uBot, smoothstep(0.0, 0.4, vUv.y));
+    col = mix(col, uTop, smoothstep(0.35, 1.0, vUv.y));
+    vec2 mp = vec2((vUv.x - 0.22) * aspect, vUv.y - 0.78);
+    col += uInk2 * smoothstep(0.5, 0.0, length(mp)) * 0.2;
+    col = mix(col, mix(uInk2, vec3(1.0), 0.65), smoothstep(0.065, 0.06, length(mp)));
+    vec2 sp = vUv * uRes / 5.0;
+    col += vec3(1.0) * step(0.993, hash(floor(sp))) * smoothstep(0.5, 0.9, vUv.y) * 0.7;
+    col = skylineLayers(col, horizon, 0.12, 0.6);
+    // neon signs on the near buildings
+    vec2 ng = vec2(vUv.x * aspect * 5.2, vUv.y * 9.0);
+    vec2 nid = floor(ng);
+    float nh = hash(nid + 17.0);
+    float sign = step(0.93, nh) * step(0.18, fract(ng.x)) * step(fract(ng.x), 0.5) * step(0.15, fract(ng.y)) * step(fract(ng.y), 0.8) * step(vUv.y, 0.32) * step(0.08, vUv.y);
+    col += mix(uInk1, uInk2, hash(nid)) * sign * (0.7 + 0.3 * sin(uTime * 3.0 + nh * 90.0));
+    // suspension bridge cables
+    float u = vUv.x * 2.0 - 1.0;
+    float arc = 0.3 + 0.34 * (1.0 - u * u);
+    float deck = 0.2;
+    float cable = smoothstep(0.003, 0.0, abs(vUv.y - arc));
+    float susp = smoothstep(0.0012, 0.0, abs(fract(vUv.x * 36.0) - 0.5) - 0.48) * step(deck, vUv.y) * step(vUv.y, arc);
+    float roadway = smoothstep(0.004, 0.0, abs(vUv.y - deck));
+    float tower = (smoothstep(0.006, 0.0, abs(abs(u) - 0.7))) * step(vUv.y, 0.7) * step(deck - 0.05, vUv.y);
+    col += uInk2 * (cable * 0.8 + susp * 0.25 + roadway * 0.5 + tower * 0.4);
+    col += uInk2 * smoothstep(0.003, 0.0, abs(fract(vUv.x * 36.0 + uTime * 0.0) - 0.5) - 0.495) * 0.0;
+    return col * vignette();
+  }
+
+  vec3 sceneWatchmen() {
+    float aspect = uRes.x / uRes.y;
+    vec3 yellow = uInk1;
+    vec3 col = yellow * (0.85 + 0.15 * fbm(vUv * 6.0));
+    vec2 px = vUv * uRes / 14.0;
+    float c0 = cos(0.2618), s0 = sin(0.2618);
+    vec2 g = fract(mat2(c0, -s0, s0, c0) * px) - 0.5;
+    float edge = smoothstep(0.1, 1.0, distance(vUv, vec2(0.5)));
+    col = mix(col, vec3(0.05), smoothstep(0.1 + edge * 0.45, 0.0, length(g)) * edge * 1.3);
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.5);
+    float r = length(c);
+    float ang = atan(c.y, c.x);
+    float face = smoothstep(0.35, 0.345, r);
+    col = mix(col, yellow * 1.05, face * 0.9);
+    vec3 ink = vec3(0.05, 0.04, 0.02);
+    col = mix(col, ink, smoothstep(0.007, 0.0, abs(r - 0.34)) + smoothstep(0.004, 0.0, abs(r - 0.3)) * 0.6);
+    float a = fract(ang / 6.2832 * 12.0 + 0.5);
+    col = mix(col, ink, smoothstep(0.03, 0.0, abs(a - 0.5)) * step(0.27, r) * step(r, 0.335));
+    // minute hand at 11:58, hour hand just before twelve
+    vec2 mh = vec2(sin(-0.21), cos(-0.21));
+    float mp = dot(c, mh);
+    float md = abs(c.x * mh.y - c.y * mh.x);
+    col = mix(col, ink, step(0.0, mp) * step(mp, 0.29) * smoothstep(0.008, 0.004, md));
+    vec2 hh = vec2(sin(-0.12), cos(-0.12));
+    float hp = dot(c, hh);
+    float hd = abs(c.x * hh.y - c.y * hh.x);
+    col = mix(col, ink, step(0.0, hp) * step(hp, 0.19) * smoothstep(0.013, 0.008, hd));
+    col = mix(col, ink, smoothstep(0.02, 0.016, r));
+    // the blood splat
+    vec2 sp2 = c - vec2(0.06, 0.2);
+    float blood = smoothstep(0.05, 0.045, length(sp2)) + smoothstep(0.014, 0.01, length(sp2 - vec2(0.065, -0.03))) + smoothstep(0.02, 0.0, abs(sp2.x + 0.01)) * step(-0.17, sp2.y) * step(sp2.y, -0.04) * 0.8;
+    col = mix(col, vec3(0.75, 0.05, 0.05), clamp(blood, 0.0, 1.0) * face);
+    return col;
+  }
+
   void main() {
-    vec3 col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : cityStyle();
-    if (uFx > 0.5) {
-      col = uFx < 1.5 ? batSignal(col) : uFx < 2.5 ? spiderWeb(col) : uFx < 3.5 ? lightning(col) : uFx < 4.5 ? techGrid(col) : sunburst(col);
+    vec3 col;
+    if (uScene > 0.5) {
+      col = uScene < 1.5 ? sceneBatman() : (uScene < 2.5 || uScene > 8.5) ? sceneSpider() : uScene < 3.5 ? sceneThor() : uScene < 4.5 ? sceneBlackAdam() : uScene < 5.5 ? sceneIronMan() : uScene < 6.5 ? sceneCapMarvel() : uScene < 7.5 ? sceneNightwing() : sceneWatchmen();
+    } else {
+      col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : cityStyle();
     }
     col += (hash(vUv * uRes + uTime) - 0.5) * 0.025; // grain
     gl_FragColor = vec4(col, 1.0);
@@ -320,6 +619,7 @@ export class Stage {
           uGlow: { value: new THREE.Color(PAGE_THEMES.home.glow) },
           uStyle: { value: 2 },
           uFx: { value: 0 },
+          uScene: { value: 0 },
           uFxAmt: { value: 1 },
         },
       })
@@ -625,9 +925,11 @@ export class Stage {
     const u = this.bg.material.uniforms
     u.uStyle.value = { halftone: 0, aurora: 1, city: 2 }[ch?.style ?? this.bgName] ?? 2
     const fx = ch?.fx ?? 0
-    if (fx !== this.fxId) {
+    const scene = ch?.scene ?? 0
+    if (fx !== this.fxId || scene !== u.uScene.value) {
       this.fxId = fx
       u.uFx.value = fx
+      u.uScene.value = scene
       u.uFxAmt.value = 0 // fades in
     }
   }
