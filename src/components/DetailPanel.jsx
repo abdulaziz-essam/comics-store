@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { money, priceFor } from '../data/catalog.js'
 import { useI18n } from '../lib/i18n.jsx'
+import { CHARACTERS } from '../three/themes.js'
 
 const Heart = ({ on }) => (
   <svg viewBox="0 0 24 24" width="18" height="18" fill={on ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="2.4" strokeLinejoin="round" aria-hidden="true">
@@ -28,7 +29,7 @@ export default function DetailPanel({ comic, qtyFor, wished, followed, open, onO
   const date = comic.release ? fmtDate(comic.release) : ''
 
   return (
-    <aside className="detail" role="dialog" aria-label={t('detail.label', { title: comic.title })}>
+    <aside className="detail" role="dialog" aria-label={t('detail.label', { title: comic.title })} style={CHARACTERS[comic.series] ? { '--red': CHARACTERS[comic.series].accent } : undefined}>
       <button ref={closeRef} className="icon-btn close" onClick={onClose} aria-label={t('detail.close')}>
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
           <path d="M6 6l12 12M18 6 6 18" />

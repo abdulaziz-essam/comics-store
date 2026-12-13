@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { ComicBook, BOOK } from './ComicBook.js'
+import { PAGE_THEMES, CHARACTERS } from './themes.js'
 
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt))
 const clamp = THREE.MathUtils.clamp
@@ -25,6 +26,8 @@ const BG_FRAG = /* glsl */ `
   uniform vec3 uInk2;
   uniform vec3 uGlow;
   uniform float uStyle;
+  uniform float uFx;
+  uniform float uFxAmt;
   varying vec2 vUv;
 
   float screen(vec2 p, float ang, float r) {
@@ -136,22 +139,104 @@ const BG_FRAG = /* glsl */ `
     return col * mix(0.65, 1.0, smoothstep(1.25, 0.3, distance(vUv, vec2(0.5))));
   }
 
+  // ---- character overlays -------------------------------------------------
+  vec3 batSignal(vec3 col) {
+    float aspect = uRes.x / uRes.y;
+    vec2 q = vec2((vUv.x - 0.78) * aspect, vUv.y - 0.74);
+    float disc = smoothstep(0.105, 0.1, length(q));
+    vec2 b = q * 9.5;
+    float ax = abs(b.x);
+    float top = 0.12 + 0.42 * smoothstep(0.2, 0.9, ax);
+    float sc = abs(sin((ax - 0.15) * 4.3));
+    float bot = -0.1 - 0.3 * sc * smoothstep(0.1, 0.3, ax);
+    float wings = step(bot, b.y) * step(b.y, top) * step(0.12, ax) * step(ax, 0.93);
+    float body = step(ax, 0.17) * step(-0.42, b.y) * step(b.y, 0.3);
+    float ears = step(0.04, ax) * step(ax, 0.16) * step(0.25, b.y) * step(b.y, 0.25 + (0.16 - ax) * 4.5);
+    float bat = clamp(wings + body + ears, 0.0, 1.0);
+    vec3 yellow = vec3(1.0, 0.85, 0.25);
+    col += uInk2 * smoothstep(0.5, 0.0, length(q)) * 0.35 * uFxAmt;
+    col = mix(col, yellow, disc * uFxAmt);
+    col = mix(col, vec3(0.04, 0.04, 0.07), disc * bat * uFxAmt);
+    // beam cutting down through the haze
+    vec2 d = vec2((vUv.x - 0.78) * aspect, vUv.y - 0.74);
+    float beam = smoothstep(0.16, 0.0, abs(d.x + (0.74 - vUv.y) * 0.45)) * step(vUv.y, 0.74) * smoothstep(0.0, 0.6, vUv.y);
+    col += yellow * beam * 0.07 * uFxAmt;
+    return col;
+  }
+
+  vec3 spiderWeb(vec3 col) {
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    float web = 0.0;
+    for (int k = 0; k < 2; k++) {
+      vec2 o = k == 0 ? vec2(0.0, 1.0) : vec2(aspect, 0.0);
+      vec2 w = p - o;
+      float ang = atan(w.y, w.x);
+      float r = length(w);
+      float lo = k == 0 ? -1.5708 : 1.5708;
+      float inQuad = step(0.0, (ang - lo) * (k == 0 ? 1.0 : -1.0)) * step(abs(ang - lo - (k == 0 ? 0.785 : -0.785)), 0.80);
+      float step_ = 1.5708 / 7.0;
+      float da = abs(fract((ang - lo) / step_ + 0.5) - 0.5) * step_;
+      float spoke = smoothstep(0.006, 0.0, da * r);
+      float rr = r + 0.012 * sin(ang * 21.0); // sag between spokes
+      float t = fract(rr * 5.5);
+      float ring = smoothstep(0.007, 0.0, min(t, 1.0 - t) / 5.5);
+      web += (spoke + ring) * inQuad * smoothstep(1.7, 0.1, r);
+    }
+    return col + vec3(1.0) * clamp(web, 0.0, 1.0) * 0.5 * uFxAmt;
+  }
+
+  vec3 lightning(vec3 col) {
+    float slot = floor(uTime * 0.55);
+    float ph = fract(uTime * 0.55);
+    float on = step(0.4, hash(vec2(slot, 1.7)));
+    float env = exp(-ph * 12.0) * on;
+    float bx = 0.15 + 0.7 * hash(vec2(slot, 2.3));
+    float jag = (fbm(vec2(vUv.y * 7.0, slot)) - 0.5) * 0.22 + sin(vUv.y * 40.0 + slot) * 0.006;
+    float d = abs(vUv.x - bx - jag * smoothstep(1.0, 0.2, vUv.y));
+    float bolt = smoothstep(0.007, 0.0, d) * smoothstep(0.15, 0.6, vUv.y);
+    col += uInk2 * (bolt * 1.4 + smoothstep(0.09, 0.0, d) * 0.35 * smoothstep(0.15, 0.6, vUv.y)) * env * uFxAmt;
+    col += uInk1 * env * 0.18 * uFxAmt;
+    float clouds = fbm(vec2(vUv.x * uRes.x / uRes.y * 2.0, vUv.y * 3.0) + uTime * 0.03);
+    col += uInk1 * smoothstep(0.4, 0.9, clouds) * smoothstep(0.35, 1.0, vUv.y) * 0.18 * uFxAmt;
+    return col;
+  }
+
+  vec3 techGrid(vec3 col) {
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    vec2 g = abs(fract(p * 12.0) - 0.5);
+    float line = smoothstep(0.47, 0.5, max(g.x, g.y));
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.48);
+    float r = length(c);
+    col += uInk2 * line * 0.1 * smoothstep(1.2, 0.2, r) * uFxAmt;
+    float rings = smoothstep(0.004, 0.0, abs(r - 0.2)) + smoothstep(0.003, 0.0, abs(r - 0.13)) * 0.8;
+    float ticks = step(0.5, fract(atan(c.y, c.x) * 6.0 / 3.14159 + uTime * 0.05)) * smoothstep(0.004, 0.0, abs(r - 0.27));
+    col += uInk2 * (rings + ticks) * 0.45 * uFxAmt;
+    col += uInk2 * smoothstep(0.24, 0.0, r) * 0.16 * uFxAmt;
+    return col;
+  }
+
+  vec3 sunburst(vec3 col) {
+    float aspect = uRes.x / uRes.y;
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y + 0.12);
+    float ang = atan(c.y, c.x);
+    float ray = step(0.5, fract(ang * 8.0 / 3.14159 + uTime * 0.02));
+    float r = length(c);
+    col += uInk1 * ray * smoothstep(1.6, 0.1, r) * 0.2 * uFxAmt;
+    col += uInk1 * smoothstep(0.5, 0.0, r) * 0.25 * uFxAmt;
+    return col;
+  }
+
   void main() {
     vec3 col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : cityStyle();
+    if (uFx > 0.5) {
+      col = uFx < 1.5 ? batSignal(col) : uFx < 2.5 ? spiderWeb(col) : uFx < 3.5 ? lightning(col) : uFx < 4.5 ? techGrid(col) : sunburst(col);
+    }
     col += (hash(vUv * uRes + uTime) - 0.5) * 0.025; // grain
     gl_FragColor = vec4(col, 1.0);
   }
 `
-
-const THEMES = {
-  // hero: sunset red and yellow
-  home: { top: '#2a0a2e', bot: '#5b0f2a', ink1: '#ff4d3d', ink2: '#ffc83d', glow: '#ff7a3d' },
-  // shop: electric cyan and violet
-  shop: { top: '#070a2e', bot: '#0b2a5c', ink1: '#19d3f0', ink2: '#ffd86b', glow: '#ff7a59' },
-  // collection: gold and hot pink on plum
-  collection: { top: '#1c0b3a', bot: '#4a0f46', ink1: '#ffc83d', ink2: '#ff3d8b', glow: '#b04bff' },
-  admin: { top: '#0d0a1a', bot: '#161030', ink1: '#5b4b9a', ink2: '#2f6f8f', glow: '#222050' },
-}
 
 // Hand-tuned hero arrangement: x, y, z, rotZ, rotY, scale
 const HERO_SLOTS = [
@@ -228,12 +313,14 @@ export class Stage {
           uTime: { value: 0 },
           uRes: { value: new THREE.Vector2(1, 1) },
           uPtr: { value: new THREE.Vector2(0.7, 0.5) },
-          uTop: { value: new THREE.Color(THEMES.home.top) },
-          uBot: { value: new THREE.Color(THEMES.home.bot) },
-          uInk1: { value: new THREE.Color(THEMES.home.ink1) },
-          uInk2: { value: new THREE.Color(THEMES.home.ink2) },
-          uGlow: { value: new THREE.Color(THEMES.home.glow) },
+          uTop: { value: new THREE.Color(PAGE_THEMES.home.top) },
+          uBot: { value: new THREE.Color(PAGE_THEMES.home.bot) },
+          uInk1: { value: new THREE.Color(PAGE_THEMES.home.ink1) },
+          uInk2: { value: new THREE.Color(PAGE_THEMES.home.ink2) },
+          uGlow: { value: new THREE.Color(PAGE_THEMES.home.glow) },
           uStyle: { value: 2 },
+          uFx: { value: 0 },
+          uFxAmt: { value: 1 },
         },
       })
     )
@@ -265,7 +352,11 @@ export class Stage {
     this.camZ = 9
     this.camZTarget = 9
     this.themeTarget = {}
-    this.setTheme('home')
+    this.page = 'home'
+    this.character = null
+    this.bgName = 'city'
+    this.fxId = 0
+    this.refreshTheme()
     this.paused = false
 
     // walk state for the shop room
@@ -481,6 +572,7 @@ export class Stage {
     this.base = base
     if (mode === 'shelf') this.lastScroll = NaN
     if (this.roomActive && !wasRoom) this.ensureSigns()
+    this.refreshTheme()
     this.layout()
   }
 
@@ -511,12 +603,33 @@ export class Stage {
   }
 
   setBgStyle(name) {
-    this.bg.material.uniforms.uStyle.value = { halftone: 0, aurora: 1, city: 2 }[name] ?? 2
+    this.bgName = name
+    this.refreshTheme()
   }
 
   setTheme(name) {
-    const th = THEMES[name] ?? THEMES.home
+    this.page = name
+    this.refreshTheme()
+  }
+
+  /** Series slug of the comic being viewed; characters with a theme get their own world. */
+  setCharacter(slug) {
+    this.character = slug
+    this.refreshTheme()
+  }
+
+  refreshTheme() {
+    const ch = this.mode === 'detail' && this.character ? CHARACTERS[this.character] : null
+    const th = ch ?? PAGE_THEMES[this.page] ?? PAGE_THEMES.home
     this.themeTarget = { Top: new THREE.Color(th.top), Bot: new THREE.Color(th.bot), Ink1: new THREE.Color(th.ink1), Ink2: new THREE.Color(th.ink2), Glow: new THREE.Color(th.glow) }
+    const u = this.bg.material.uniforms
+    u.uStyle.value = { halftone: 0, aurora: 1, city: 2 }[ch?.style ?? this.bgName] ?? 2
+    const fx = ch?.fx ?? 0
+    if (fx !== this.fxId) {
+      this.fxId = fx
+      u.uFx.value = fx
+      u.uFxAmt.value = 0 // fades in
+    }
   }
 
   setRtl(rtl) {
@@ -960,6 +1073,7 @@ export class Stage {
     const u = this.bg.material.uniforms
     u.uTime.value = calm ? 0 : t
     u.uPtr.value.set(this.sp.x * 0.5 + 0.5, this.sp.y * 0.5 + 0.5)
+    u.uFxAmt.value = damp(u.uFxAmt.value, 1, 2.2, dt)
     const k3 = 1 - Math.exp(-2.5 * dt)
     for (const key of ['Top', 'Bot', 'Ink1', 'Ink2', 'Glow']) u['u' + key].value.lerp(this.themeTarget[key], k3)
     if (!calm && !inRoom) {

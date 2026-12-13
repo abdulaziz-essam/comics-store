@@ -290,6 +290,7 @@ export default function App() {
           panelPx={460}
           rtl={rtl}
           theme={view}
+          character={selected?.series ?? null}
           bgStyle={bgStyle}
           paused={view === 'admin'}
           handlers={handlers}

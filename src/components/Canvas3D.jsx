@@ -19,7 +19,7 @@ const visualKey = (comics) =>
  * the handler callbacks and the imperative handle (project / coverURL / nudge).
  */
 const Canvas3D = forwardRef(function Canvas3D(
-  { comics, order, mode, base, selectedId, open, panelPx, rtl, theme, bgStyle, paused, handlers, onReady, onError },
+  { comics, order, mode, base, selectedId, open, panelPx, rtl, theme, bgStyle, character, paused, handlers, onReady, onError },
   ref
 ) {
   const hostRef = useRef(null)
@@ -85,6 +85,7 @@ const Canvas3D = forwardRef(function Canvas3D(
   useEffect(() => void stageRef.current?.setPaused(paused), [paused])
   useEffect(() => void stageRef.current?.setTheme(theme), [theme])
   useEffect(() => void stageRef.current?.setBgStyle(bgStyle), [bgStyle])
+  useEffect(() => void stageRef.current?.setCharacter(character), [character])
 
   return <div ref={hostRef} className="stage" aria-hidden="true" />
 })
