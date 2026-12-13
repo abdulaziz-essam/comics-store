@@ -33,13 +33,21 @@ const BG_FRAG = /* glsl */ `
     float f = smoothstep(1.2, 0.0, d) * 0.75 + wave * 0.18;
     float r = f * 0.64;
     float dotm = smoothstep(r, r - 0.1, length(gv));
-    vec3 base = mix(vec3(0.07, 0.06, 0.115), vec3(0.11, 0.075, 0.17), vUv.y);
+    // deep gradient: indigo at the top, magenta glow at the bottom
+    vec3 base = mix(vec3(0.13, 0.03, 0.17), vec3(0.03, 0.04, 0.12), smoothstep(0.0, 1.0, vUv.y));
     vec3 warm = mix(vec3(1.0, 0.28, 0.30), vec3(1.0, 0.80, 0.25), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
     vec3 cool = mix(vec3(0.10, 0.78, 0.88), vec3(0.62, 0.38, 1.0), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
     vec3 dc = mix(warm, cool, uMood);
-    vec3 col = mix(base, dc * 0.5, dotm * 0.75);
-    float v = smoothstep(1.15, 0.25, distance(vUv, vec2(0.5)));
-    col *= mix(0.4, 1.0, v);
+    // comic burst rays turning slowly behind the books
+    vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.48);
+    float rays = smoothstep(0.45, 0.55, 0.5 + 0.5 * sin(atan(c.y, c.x) * 11.0 + uTime * 0.06));
+    float reach = smoothstep(1.25, 0.05, length(c));
+    base += dc * rays * reach * 0.26;
+    // soft spotlight behind the shelf
+    base += mix(vec3(0.55, 0.22, 0.5), vec3(0.15, 0.35, 0.6), uMood) * smoothstep(0.7, 0.0, length(c)) * 0.16;
+    vec3 col = mix(base, dc * 0.85, dotm * 0.62);
+    float v = smoothstep(1.2, 0.3, distance(vUv, vec2(0.5)));
+    col *= mix(0.55, 1.0, v);
     gl_FragColor = vec4(col, 1.0);
   }
 `
