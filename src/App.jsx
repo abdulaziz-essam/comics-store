@@ -288,6 +288,7 @@ export default function App() {
           open={openLvl}
           panelPx={460}
           rtl={rtl}
+          theme={view}
           paused={view === 'admin'}
           handlers={handlers}
           onReady={() => setReady(true)}

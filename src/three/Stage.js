@@ -12,45 +12,71 @@ const BG_VERT = /* glsl */ `
     gl_Position = vec4(position.xy, 0.9999, 1.0);
   }
 `
-// Ben-Day halftone field that swells around the pointer
+// Print-style background: two offset Ben-Day dot screens in different inks over a vivid gradient,
+// burst rays, a spotlight behind the books and a little paper grain. Colours come from the page theme.
 const BG_FRAG = /* glsl */ `
   precision highp float;
   uniform float uTime;
   uniform vec2 uRes;
   uniform vec2 uPtr;
-  uniform float uMood;
+  uniform vec3 uTop;
+  uniform vec3 uBot;
+  uniform vec3 uInk1;
+  uniform vec3 uInk2;
+  uniform vec3 uGlow;
   varying vec2 vUv;
+
+  float screen(vec2 p, float ang, float r) {
+    float c = cos(ang), s = sin(ang);
+    vec2 g = fract(mat2(c, -s, s, c) * p) - 0.5;
+    return smoothstep(r, r - 0.14, length(g));
+  }
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+
   void main() {
     float aspect = uRes.x / uRes.y;
-    float cell = uRes.y / 46.0;
-    mat2 R = mat2(0.7071, -0.7071, 0.7071, 0.7071);
-    vec2 p = R * (vUv * uRes) / cell;
-    vec2 gv = fract(p) - 0.5;
+    float cell = uRes.y / 40.0;
+    vec2 px = vUv * uRes / cell;
     vec2 uv = vec2(vUv.x * aspect, vUv.y);
-    vec2 lp = vec2(uPtr.x * aspect, uPtr.y);
-    float d = distance(uv, lp);
-    float wave = 0.5 + 0.5 * sin(uv.x * 3.0 + uTime * 0.35) * cos(uv.y * 2.6 - uTime * 0.27);
-    float f = smoothstep(1.2, 0.0, d) * 0.75 + wave * 0.18;
-    float r = f * 0.64;
-    float dotm = smoothstep(r, r - 0.1, length(gv));
-    // deep gradient: indigo at the top, magenta glow at the bottom
-    vec3 base = mix(vec3(0.13, 0.03, 0.17), vec3(0.03, 0.04, 0.12), smoothstep(0.0, 1.0, vUv.y));
-    vec3 warm = mix(vec3(1.0, 0.28, 0.30), vec3(1.0, 0.80, 0.25), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
-    vec3 cool = mix(vec3(0.10, 0.78, 0.88), vec3(0.62, 0.38, 1.0), smoothstep(0.0, 1.0, vUv.x * 0.8 + vUv.y * 0.4));
-    vec3 dc = mix(warm, cool, uMood);
-    // comic burst rays turning slowly behind the books
     vec2 c = vec2((vUv.x - 0.5) * aspect, vUv.y - 0.48);
-    float rays = smoothstep(0.45, 0.55, 0.5 + 0.5 * sin(atan(c.y, c.x) * 11.0 + uTime * 0.06));
-    float reach = smoothstep(1.25, 0.05, length(c));
-    base += dc * rays * reach * 0.26;
-    // soft spotlight behind the shelf
-    base += mix(vec3(0.55, 0.22, 0.5), vec3(0.15, 0.35, 0.6), uMood) * smoothstep(0.7, 0.0, length(c)) * 0.16;
-    vec3 col = mix(base, dc * 0.85, dotm * 0.62);
-    float v = smoothstep(1.2, 0.3, distance(vUv, vec2(0.5)));
-    col *= mix(0.55, 1.0, v);
+    float dist = length(c);
+
+    // gradient + spotlight
+    vec3 col = mix(uBot, uTop, smoothstep(0.0, 1.0, vUv.y));
+    col += uGlow * smoothstep(0.85, 0.0, dist) * 0.3;
+
+    // burst rays
+    float rays = smoothstep(0.42, 0.58, 0.5 + 0.5 * sin(atan(c.y, c.x) * 10.0 + uTime * 0.06));
+    col += uInk1 * rays * smoothstep(1.3, 0.05, dist) * 0.2;
+
+    // two dot screens at different angles, swelling around the pointer and with a slow wave
+    float d = distance(uv, vec2(uPtr.x * aspect, uPtr.y));
+    float near = smoothstep(1.1, 0.0, d);
+    float wave1 = 0.5 + 0.5 * sin(uv.x * 3.0 + uTime * 0.35) * cos(uv.y * 2.6 - uTime * 0.27);
+    float wave2 = 0.5 + 0.5 * cos(uv.x * 2.2 - uTime * 0.3) * sin(uv.y * 3.1 + uTime * 0.22);
+    float edge = smoothstep(0.2, 1.1, dist); // bigger dots toward the edges, calmer behind the books
+    float r1 = clamp(0.05 + near * 0.3 + wave1 * 0.07 + edge * 0.07, 0.0, 0.5);
+    float r2 = clamp(0.03 + near * 0.24 + wave2 * 0.06 + edge * 0.05, 0.0, 0.42);
+    float d1 = screen(px, 0.2618, r1);
+    float d2 = screen(px + 0.35, 1.309, r2);
+    col = mix(col, uInk1, d1 * 0.62);
+    col = mix(col, uInk2, d2 * 0.5);
+
+    col *= mix(0.5, 1.0, smoothstep(1.25, 0.25, distance(vUv, vec2(0.5))));
+    col += (hash(vUv * uRes + uTime) - 0.5) * 0.028; // grain
     gl_FragColor = vec4(col, 1.0);
   }
 `
+
+const THEMES = {
+  // hero: sunset red and yellow
+  home: { top: '#2a0a2e', bot: '#5b0f2a', ink1: '#ff4d3d', ink2: '#ffc83d', glow: '#ff7a3d' },
+  // shop: electric cyan and violet
+  shop: { top: '#0b1040', bot: '#0b3a63', ink1: '#19d3f0', ink2: '#8b5cff', glow: '#2f7bff' },
+  // collection: gold and hot pink on plum
+  collection: { top: '#1c0b3a', bot: '#4a0f46', ink1: '#ffc83d', ink2: '#ff3d8b', glow: '#b04bff' },
+  admin: { top: '#0d0a1a', bot: '#161030', ink1: '#5b4b9a', ink2: '#2f6f8f', glow: '#222050' },
+}
 
 // Hand-tuned hero arrangement: x, y, z, rotZ, rotY, scale
 const HERO_SLOTS = [
@@ -127,7 +153,11 @@ export class Stage {
           uTime: { value: 0 },
           uRes: { value: new THREE.Vector2(1, 1) },
           uPtr: { value: new THREE.Vector2(0.7, 0.5) },
-          uMood: { value: 0 },
+          uTop: { value: new THREE.Color(THEMES.home.top) },
+          uBot: { value: new THREE.Color(THEMES.home.bot) },
+          uInk1: { value: new THREE.Color(THEMES.home.ink1) },
+          uInk2: { value: new THREE.Color(THEMES.home.ink2) },
+          uGlow: { value: new THREE.Color(THEMES.home.glow) },
         },
       })
     )
@@ -158,7 +188,8 @@ export class Stage {
     this.spinCur = 0
     this.camZ = 9
     this.camZTarget = 9
-    this.mood = 0
+    this.themeTarget = {}
+    this.setTheme('home')
     this.paused = false
 
     // walk state for the shop room
@@ -401,6 +432,11 @@ export class Stage {
   setPanel(px) {
     this.panelPx = px
     this.layout()
+  }
+
+  setTheme(name) {
+    const th = THEMES[name] ?? THEMES.home
+    this.themeTarget = { Top: new THREE.Color(th.top), Bot: new THREE.Color(th.bot), Ink1: new THREE.Color(th.ink1), Ink2: new THREE.Color(th.ink2), Glow: new THREE.Color(th.glow) }
   }
 
   setRtl(rtl) {
@@ -844,8 +880,8 @@ export class Stage {
     const u = this.bg.material.uniforms
     u.uTime.value = calm ? 0 : t
     u.uPtr.value.set(this.sp.x * 0.5 + 0.5, this.sp.y * 0.5 + 0.5)
-    this.mood = damp(this.mood, this.mode === 'hero' ? 0 : 1, 2.5, dt)
-    u.uMood.value = this.mood
+    const k3 = 1 - Math.exp(-2.5 * dt)
+    for (const key of ['Top', 'Bot', 'Ink1', 'Ink2', 'Glow']) u['u' + key].value.lerp(this.themeTarget[key], k3)
     if (!calm && !inRoom) {
       const p = this.confetti.geometry.attributes.position
       for (let i = 0; i < p.count; i++) {
