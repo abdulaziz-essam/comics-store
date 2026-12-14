@@ -534,7 +534,8 @@ const BG_FRAG = /* glsl */ `
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     vec3 pq = floor(col * 6.0 + 0.5) / 6.0;
     col = mix(col, pq, 0.75 * uComic);
-    vec2 px = vUv * uRes / 8.0;
+    vec2 jit = vec2(hash(vec2(floor(uTime * 8.0), 1.0)), hash(vec2(floor(uTime * 8.0), 2.0))) * 3.0;
+    vec2 px = (vUv * uRes + jit) / 8.0;
     float cs = cos(0.7854), sn = sin(0.7854);
     vec2 g = fract(mat2(cs, -sn, sn, cs) * px) - 0.5;
     float r = clamp(0.5 - lum * 1.35, 0.0, 0.5);
@@ -542,7 +543,7 @@ const BG_FRAG = /* glsl */ `
     float ed = smoothstep(0.55, 0.95, distance(vUv, vec2(0.5)));
     float hatch = step(0.5, fract((vUv.x + vUv.y) * uRes.y / 11.0));
     col *= 1.0 - ed * (0.3 + 0.35 * hatch) * uComic;
-    col += (hash(floor(vUv * uRes / 2.0)) - 0.5) * 0.045 * uComic; // paper tooth
+    col += (hash(floor((vUv * uRes + jit * 4.0) / 2.0)) - 0.5) * 0.05 * uComic; // paper tooth (boils)
     return col;
   }
 
@@ -557,10 +558,18 @@ const BG_FRAG = /* glsl */ `
     vec3 col = mix(horizon, uBot, smoothstep(0.05, 0.45, vUv.y));
     col = mix(col, uTop, smoothstep(0.4, 1.0, vUv.y));
     // painted cloud bands
-    float c1 = fbm(vec2(p.x * 1.5 + uTime * 0.01, p.y * 3.5));
-    col = mix(col, mix(col, uInk1, 0.45) * 1.1, step(0.54, c1) * smoothstep(0.35, 0.8, vUv.y) * 0.75);
-    float c2 = fbm(vec2(p.x * 1.2 - uTime * 0.008 + 9.0, p.y * 3.0));
+    float px0 = (uPtr.x - 0.5);
+    float c1 = fbm(vec2(p.x * 1.5 + uTime * 0.045 + px0 * 0.3, p.y * 3.5));
+    float cm1 = step(0.54, c1) * smoothstep(0.35, 0.8, vUv.y);
+    col = mix(col, mix(col, uInk1, 0.45) * 1.1, cm1 * 0.75);
+    col = mix(col, ink, smoothstep(0.012, 0.0, abs(c1 - 0.54)) * smoothstep(0.35, 0.8, vUv.y) * 0.7);
+    float c2 = fbm(vec2(p.x * 1.2 - uTime * 0.03 + 9.0 + px0 * 0.6, p.y * 3.0));
     col = mix(col, col * 0.55, step(0.6, c2) * smoothstep(0.3, 0.9, vUv.y) * 0.65);
+    col = mix(col, ink, smoothstep(0.012, 0.0, abs(c2 - 0.6)) * smoothstep(0.3, 0.9, vUv.y) * 0.6);
+    // lightning flash in the clouds
+    float fs = floor(uTime * 0.25);
+    float fl = step(0.55, hash(vec2(fs, 8.0))) * exp(-fract(uTime * 0.25) * 9.0);
+    col += mix(uInk2, vec3(1.0), 0.5) * fl * (0.25 + 0.5 * step(0.5, c1)) * smoothstep(0.3, 0.9, vUv.y);
     // moon with inked ring and craters
     vec2 mp = vec2(p.x - 0.2 * aspect, p.y - 0.78);
     float md = length(mp);
@@ -604,7 +613,8 @@ const BG_FRAG = /* glsl */ `
       col = mix(col, ink, step(abs(p.x - lx), 0.0032) * step(p.y, hy));
       col = mix(col, ink, step(abs(p.y - hy), 0.003) * step(min(lx, hx), p.x) * step(p.x, max(lx, hx)));
       float hd = length(p - vec2(hx, hy - 0.012));
-      col += uInk2 * smoothstep(0.22, 0.0, hd) * 0.4;
+      float lf = 0.8 + 0.2 * sin(uTime * 2.3 + float(k) * 4.0) * (0.6 + 0.4 * step(0.2, hash(vec2(floor(uTime * 9.0), float(k)))));
+      col += uInk2 * smoothstep(0.22, 0.0, hd) * 0.4 * lf;
       col = mix(col, mix(uInk2, vec3(1.0), 0.6), smoothstep(0.014, 0.011, hd));
       col = mix(col, ink, smoothstep(0.003, 0.0, abs(hd - 0.014)));
       float cone = step(abs(p.x - hx), (hy - p.y) * 0.32) * step(p.y, hy - 0.012) * step(0.09, p.y);
@@ -632,7 +642,36 @@ const BG_FRAG = /* glsl */ `
     // manhole
     float mh = boxD(vec2(p.x, p.y * 3.2), vec2(sx, 0.16), vec2(0.07, 0.03));
     col = mix(col, ink * 1.6, step(mh, 0.0) * ground);
-    col += vec3(0.5, 0.65, 0.85) * (rainLayer(0.2, 160.0, 1.4) * 0.25);
+    // headlights driving along the wet road, with long reflections
+    for (int k = 0; k < 2; k++) {
+      float fk = float(k);
+      float dirn = k == 0 ? 1.0 : -1.0;
+      float cx = mod(uTime * (0.16 + fk * 0.07) * dirn + fk * 1.7, aspect + 0.8) - 0.4;
+      if (dirn < 0.0) cx = aspect - cx;
+      float cy = 0.035 + fk * 0.022;
+      vec3 lc = k == 0 ? vec3(1.0, 0.92, 0.65) : vec3(1.0, 0.25, 0.2);
+      float hd2 = length((p - vec2(cx, cy)) * vec2(1.0, 2.2));
+      col += lc * smoothstep(0.025, 0.0, hd2) * 0.9;
+      col += lc * smoothstep(0.35, 0.0, abs(p.x - cx)) * smoothstep(0.09, 0.0, abs(vUv.y - cy + 0.01)) * 0.12 * ground;
+      col += lc * smoothstep(0.012, 0.0, abs(p.y - 0.045)) * smoothstep(0.5, 0.0, abs(p.x - cx)) * 0.0;
+    }
+    // bats crossing the moon, wings flapping
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float bx = mod(uTime * (0.05 + fk * 0.02) + fk * 0.9, aspect + 0.4) - 0.2;
+      float by = 0.62 + 0.1 * fk + 0.03 * sin(uTime * 1.3 + fk * 2.0);
+      vec2 q = (p - vec2(bx, by)) * (42.0 - fk * 6.0);
+      float flap = sin(uTime * 10.0 + fk * 3.0);
+      float ax = abs(q.x);
+      float wy = flap * 0.55 * ax - 0.15 * ax * ax;
+      float w = step(ax, 1.5) * step(abs(q.y - wy), 0.32 * (1.5 - ax) / 1.5 + 0.03) * step(0.18, ax);
+      float body = step(length(q * vec2(3.2, 1.5)), 0.55) + step(abs(q.x), 0.2) * step(0.25, q.y) * step(q.y, 0.5);
+      float body_ = body;
+      col = mix(col, ink, clamp(body_ + w, 0.0, 1.0));
+    }
+    // heavier, gusting rain with a second layer
+    float gust = 0.5 + 0.5 * sin(uTime * 0.4);
+    col += vec3(0.5, 0.65, 0.85) * (rainLayer(0.2 + gust * 0.15, 160.0, 1.5) * 0.28 + rainLayer(0.3 + gust * 0.15, 90.0, 1.1) * 0.2);
     return col;
   }
 
