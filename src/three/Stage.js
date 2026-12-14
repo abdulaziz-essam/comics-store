@@ -660,13 +660,19 @@ const BG_FRAG = /* glsl */ `
       float fk = float(k);
       float bx = mod(uTime * (0.05 + fk * 0.02) + fk * 0.9, aspect + 0.4) - 0.2;
       float by = 0.62 + 0.1 * fk + 0.03 * sin(uTime * 1.3 + fk * 2.0);
-      vec2 q = (p - vec2(bx, by)) * (42.0 - fk * 6.0);
-      float flap = sin(uTime * 10.0 + fk * 3.0);
+      vec2 q = (p - vec2(bx, by)) * (24.0 - fk * 3.0);
+      float flap = sin(uTime * 8.0 + fk * 3.0);
       float ax = abs(q.x);
-      float wy = flap * 0.55 * ax - 0.15 * ax * ax;
-      float w = step(ax, 1.5) * step(abs(q.y - wy), 0.32 * (1.5 - ax) / 1.5 + 0.03) * step(0.18, ax);
-      float body = step(length(q * vec2(3.2, 1.5)), 0.55) + step(abs(q.x), 0.2) * step(0.25, q.y) * step(q.y, 0.5);
-      float body_ = body;
+      float qy = q.y - flap * 0.45 * ax;
+      float topE = ax < 0.4 ? mix(0.12, 0.55, ax / 0.4) : mix(0.55, 0.05, clamp((ax - 0.4) / 0.6, 0.0, 1.0));
+      float botE = -9.0;
+      if (ax >= 0.1 && ax < 0.4) { float f = (ax - 0.1) / 0.3; botE = mix(-0.12, -0.42, f) + 0.16 * sin(3.1416 * f); }
+      else if (ax >= 0.4 && ax < 0.7) { float f = (ax - 0.4) / 0.3; botE = mix(-0.42, -0.34, f) + 0.16 * sin(3.1416 * f); }
+      else if (ax >= 0.7 && ax <= 1.0) { float f = (ax - 0.7) / 0.3; botE = mix(-0.34, 0.05, f) + 0.16 * sin(3.1416 * f); }
+      float w = step(0.1, ax) * step(ax, 1.0) * step(botE, qy) * step(qy, topE);
+      float body_ = step(length(vec2(q.x * 7.0, qy * 2.6 - 0.05)), 0.55)
+                  + step(length(vec2(q.x * 8.0, (qy - 0.17) * 6.0)), 0.5)
+                  + step(0.02, ax) * step(ax, 0.11) * step(0.14, qy) * step(qy, 0.14 + (0.11 - ax) * 3.0);
       col = mix(col, ink, clamp(body_ + w, 0.0, 1.0));
     }
     // heavier, gusting rain with a second layer
