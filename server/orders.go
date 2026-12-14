@@ -41,6 +41,7 @@ type orderIn struct {
 	Payment     struct {
 		Method string `json:"method"`
 	} `json:"payment"`
+	UsePoints bool `json:"usePoints"`
 }
 
 func (a *App) createOrder(w http.ResponseWriter, r *http.Request) {
@@ -125,11 +126,13 @@ func (a *App) createOrder(w http.ResponseWriter, r *http.Request) {
 		items = append(items, l.item)
 	}
 	subtotal = round2(subtotal)
-	shipping := 0.0
-	if in.Fulfillment == "delivery" && subtotal < 30 {
-		shipping = 3.99
+	// Guests get no perks and earn nothing.
+	points := a.store.pointsFor(user)
+	discount, pointsOff, used, shipping, earned := quote(points, subtotal, in.Fulfillment == "delivery", in.UsePoints && user != nil)
+	if user == nil {
+		earned = 0
 	}
-	total := round2(subtotal + shipping)
+	total := round2(subtotal - discount - pointsOff + shipping)
 
 	status, ref, err := a.pay.Charge(total, in.Payment.Method)
 	if err != nil {
@@ -152,6 +155,8 @@ func (a *App) createOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	if user != nil {
 		order.UserID = user.ID
+		order.Discount, order.PointsDiscount = discount, pointsOff
+		order.PointsUsed, order.PointsEarned = used, earned
 	}
 	a.store.db.Orders = append(a.store.db.Orders, order)
 	if err := a.store.save(); err != nil {

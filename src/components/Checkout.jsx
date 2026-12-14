@@ -6,7 +6,7 @@ import { FREE_SHIP } from './CartDrawer.jsx'
 
 // Demo checkout. The server prices everything itself and uses a mock payment provider:
 // no card data is ever collected here.
-export default function Checkout({ items, user, onClose, onDone, onError }) {
+export default function Checkout({ items, user, onClose, onDone, onError, points }) {
   const { t } = useI18n()
   const [fulfil, setFulfil] = useState('pickup')
   const [pay, setPay] = useState('store')
@@ -14,6 +14,7 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(null)
   const [err, setErr] = useState('')
+  const [usePoints, setUsePoints] = useState(false)
   const first = useRef(null)
   useEffect(() => first.current?.focus(), [])
   useEffect(() => {
@@ -23,7 +24,15 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
   }, [busy, onClose])
 
   const subtotal = items.reduce((s, i) => s + priceFor(i.comic, i.grade) * i.qty, 0)
-  const shipping = fulfil === 'delivery' && subtotal < FREE_SHIP ? 3.99 : 0
+  // Preview only: the server does the same sum and has the last word.
+  const perks = user ? points : null
+  const discount = Math.round(subtotal * (perks?.level.discountPct ?? 0)) / 100
+  const due = subtotal - discount
+  const blocks = perks ? Math.min(Math.floor(perks.balance / perks.redeemPoints), Math.floor(due / perks.redeemValue)) : 0
+  const pointsOff = usePoints ? blocks * (perks?.redeemValue ?? 0) : 0
+  const shipping = fulfil === 'delivery' && subtotal < (perks?.level.freeShipAt ?? FREE_SHIP) ? 3.99 : 0
+  const total = due - pointsOff + shipping
+  const earn = Math.floor(Math.round((due - pointsOff) * 100) / 10)
   const set = (k) => (e) => setF((v) => ({ ...v, [k]: e.target.value }))
 
   const submit = async (e) => {
@@ -38,6 +47,7 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
           customer: { name: f.name, email: f.email, phone: f.phone, address: fulfil === 'delivery' ? f.address : '' },
           fulfillment: fulfil,
           payment: { method: pay },
+          usePoints,
         },
       })
       setDone(order)
@@ -65,6 +75,9 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
             <div className="done-badge" aria-hidden="true">✓</div>
             <h2>{t('checkout.doneTitle')}</h2>
             <p>{t('checkout.doneBody', { n: done.number, email: done.customer.email })}</p>
+            {done.pointsEarned > 0 && (
+              <p className="earn-note">★ {t(done.payment.status === 'pay-in-store' ? 'checkout.earnedLater' : 'checkout.earned', { n: done.pointsEarned })}</p>
+            )}
             <p className="note">{t('checkout.doneNote')}</p>
             <button className="btn primary" onClick={onClose}>{t('checkout.continue')}</button>
           </div>
@@ -77,7 +90,7 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
               {[['pickup', 'checkout.pickup', 'checkout.pickupNote'], ['delivery', 'checkout.delivery', 'checkout.deliveryNote']].map(([v, a, b]) => (
                 <label key={v} className={fulfil === v ? 'on' : ''}>
                   <input type="radio" name="fulfil" checked={fulfil === v} onChange={() => setFulfil(v)} />
-                  <span><b>{t(a)}</b><small>{t(b)}</small></span>
+                  <span><b>{t(a)}</b><small>{v === 'delivery' && perks && perks.level.freeShipAt < FREE_SHIP ? t(perks.level.freeShipAt ? 'perk.shipAt' : 'perk.shipFree', { amount: money(perks.level.freeShipAt) }) : t(b)}</small></span>
                 </label>
               ))}
             </fieldset>
@@ -101,6 +114,13 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
               ))}
             </fieldset>
 
+            {blocks > 0 && (
+              <label className={`use-points ${usePoints ? 'on' : ''}`}>
+                <input type="checkbox" checked={usePoints} onChange={(e) => setUsePoints(e.target.checked)} />
+                <span>{t('checkout.usePoints', { n: blocks * perks.redeemPoints, amount: money(blocks * perks.redeemValue) })}</span>
+              </label>
+            )}
+
             <div className="summary">
               <h3>{t('checkout.summary')}</h3>
               <ul>
@@ -112,8 +132,11 @@ export default function Checkout({ items, user, onClose, onDone, onError }) {
                 ))}
               </ul>
               <div className="row"><span>{t('cart.subtotal')}</span><b>{money(subtotal)}</b></div>
+              {discount > 0 && <div className="row off"><span>{t('checkout.levelOff', { n: perks.level.discountPct })}</span><b>−{money(discount)}</b></div>}
+              {pointsOff > 0 && <div className="row off"><span>{t('checkout.pointsOff')}</span><b>−{money(pointsOff)}</b></div>}
               <div className="row"><span>{t('checkout.shipping')}</span><b>{shipping ? money(shipping) : t('checkout.free')}</b></div>
-              <div className="row total"><span>{t('checkout.total')}</span><b>{money(subtotal + shipping)}</b></div>
+              <div className="row total"><span>{t('checkout.total')}</span><b>{money(total)}</b></div>
+              <p className="earn-note">★ {t(user ? 'cart.earn' : 'cart.earnGuest', { n: earn })}</p>
             </div>
 
             {err && <p className="form-err" role="alert">{err}</p>}

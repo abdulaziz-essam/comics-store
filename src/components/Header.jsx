@@ -8,7 +8,7 @@ const Icon = ({ d, children }) => (
   </svg>
 )
 
-export default function Header({ view, go, cartCount, bump, cartRef, onCart, onAccount, user, source, isAdmin, bgStyle, setBgStyle }) {
+export default function Header({ view, go, cartCount, bump, cartRef, onCart, onAccount, user, source, isAdmin, bgStyle, setBgStyle, points }) {
   const { t, lang, setLang } = useI18n()
   const [menu, setMenu] = useState(false)
   const [sound, setSoundState] = useState(isSoundOn)
@@ -48,6 +48,10 @@ export default function Header({ view, go, cartCount, bump, cartRef, onCart, onA
         <button className={view === 'home' ? 'on' : ''} onClick={() => go('home')}>{t('nav.home')}</button>
         <button className={view === 'shop' ? 'on' : ''} onClick={() => go('shop')}>{t('nav.shop')}</button>
         <button className={view === 'collection' ? 'on' : ''} onClick={() => go('collection')}>{t('nav.collection')}</button>
+        <button className={view === 'rewards' ? 'on' : ''} onClick={() => go('rewards')}>
+          {t('nav.rewards')}
+          {user && points && <b className="nav-pts">{points.balance}</b>}
+        </button>
         {isAdmin && <button className={`admin-link ${view === 'admin' ? 'on' : ''}`} onClick={() => go('admin')}>{t('nav.admin')}</button>}
       </nav>
 

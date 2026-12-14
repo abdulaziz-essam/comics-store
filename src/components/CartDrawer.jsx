@@ -3,8 +3,9 @@ import { money, priceFor } from '../data/catalog.js'
 import { useI18n } from '../lib/i18n.jsx'
 
 export const FREE_SHIP = 30
+export const POINTS_PER_DOLLAR = 10
 
-export default function CartDrawer({ open, items, onClose, onQty, onClear, onCheckout, onShop }) {
+export default function CartDrawer({ open, items, onClose, onQty, onClear, onCheckout, onShop, points, signedIn }) {
   const { t } = useI18n()
   const ref = useRef(null)
   useEffect(() => {
@@ -12,7 +13,9 @@ export default function CartDrawer({ open, items, onClose, onQty, onClear, onChe
   }, [open])
 
   const subtotal = items.reduce((s, i) => s + priceFor(i.comic, i.grade) * i.qty, 0)
-  const gap = FREE_SHIP - subtotal
+  // the level perk can lower (or remove) the free delivery threshold
+  const gap = (points?.level.freeShipAt ?? FREE_SHIP) - subtotal
+  const earn = Math.floor(subtotal * (1 - (points?.level.discountPct ?? 0) / 100) * POINTS_PER_DOLLAR)
 
   return (
     <>
@@ -58,6 +61,7 @@ export default function CartDrawer({ open, items, onClose, onQty, onClear, onChe
             </ul>
             <div className="drawer-foot">
               <p className={`ship-note ${gap <= 0 ? 'ok' : ''}`}>{gap <= 0 ? t('cart.freeShipOk') : t('cart.freeShip', { amount: money(gap) })}</p>
+              <p className="earn-note">★ {t(signedIn ? 'cart.earn' : 'cart.earnGuest', { n: earn })}</p>
               <div className="subtotal">
                 <span>{t('cart.subtotal')}</span>
                 <strong>{money(subtotal)}</strong>

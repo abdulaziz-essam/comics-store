@@ -9,6 +9,7 @@ import { makeCoverCanvas } from './three/covers.js'
 import { useI18n } from './lib/i18n.jsx'
 import { useRoute, shareURL } from './lib/useRoute.js'
 import { useShopState } from './lib/useShopState.js'
+import { usePoints } from './lib/usePoints.js'
 import { sfx } from './lib/sound.js'
 
 // three.js and the heavy screens load on demand
@@ -16,6 +17,7 @@ const Canvas3D = lazy(() => import('./components/Canvas3D.jsx'))
 const Checkout = lazy(() => import('./components/Checkout.jsx'))
 const Account = lazy(() => import('./components/Account.jsx'))
 const Admin = lazy(() => import('./components/Admin.jsx'))
+const Rewards = lazy(() => import('./components/Rewards.jsx'))
 
 function FallbackGrid({ comics, onSelect }) {
   const urls = useMemo(() => comics.map((c) => makeCoverCanvas(c).toDataURL('image/jpeg', 0.8)), [comics])
@@ -118,17 +120,18 @@ export default function App() {
   }, [comics, filter, query, sort, wishSet, pullSet])
 
   const view = route.view
+  const [points, refreshPoints] = usePoints(user?.id, view)
   // "My collection": comics you saved with the heart or bought
   const collection = useMemo(() => comics.filter((c) => wishSet.has(c.id) || owned.includes(c.id)), [comics, wishSet, owned])
   const shown = useMemo(
     () => collection.filter((c) => (colTab === 'saved' ? wishSet.has(c.id) : colTab === 'bought' ? owned.includes(c.id) : true)),
     [collection, colTab, wishSet, owned]
   )
-  const order = useMemo(() => (view === 'collection' ? shown.map((c) => c.id) : visible.map((c) => c.id)), [view, collection, visible])
+  const order = useMemo(() => (view === 'rewards' ? [] : view === 'collection' ? shown.map((c) => c.id) : visible.map((c) => c.id)), [view, collection, visible])
   const selected = (view === 'shop' || view === 'collection') && route.id ? byId.get(route.id) ?? null : null
   const selectedId = selected?.id ?? null
   const base = 'shelf'
-  const mode = selected ? 'detail' : view === 'shop' || view === 'collection' ? 'shelf' : 'hero'
+  const mode = selected ? 'detail' : view === 'shop' || view === 'collection' || view === 'rewards' ? 'shelf' : 'hero'
 
   useEffect(() => setOpenLvl(0), [selectedId])
   useEffect(() => {
@@ -319,6 +322,7 @@ export default function App() {
         source={source}
         isAdmin={user?.role === 'admin'}
         bgStyle={bgStyle}
+        points={points}
         setBgStyle={(b) => {
           setBgStyle(b)
           localStorage.setItem('longbox-bg', b)
@@ -327,6 +331,12 @@ export default function App() {
 
       <main className="overlay">
         {mode === 'hero' && view === 'home' && <Hero go={go} total={comics.length} />}
+
+        {view === 'rewards' && (
+          <Suspense fallback={null}>
+            <Rewards points={points} user={user} onSignIn={() => setAccount(true)} onShop={() => go('shop')} />
+          </Suspense>
+        )}
 
         {view === 'admin' && (
           <Suspense fallback={null}>
@@ -443,6 +453,8 @@ export default function App() {
           go('shop')
         }}
         onCheckout={startCheckout}
+        points={points}
+        signedIn={Boolean(user)}
       />
 
       <Suspense fallback={null}>
@@ -450,6 +462,7 @@ export default function App() {
           <Checkout
             items={cartItems}
             user={user}
+            points={points}
             onClose={() => setCheckout(false)}
             onDone={(o) => {
               sfx('cash')
@@ -459,6 +472,7 @@ export default function App() {
               shop.clearCart()
               say(t('toast.ordered', { n: o.number }))
               refresh()
+              refreshPoints()
             }}
             onError={() => setSource((s) => (s === 'api' ? 'demo' : s))}
           />

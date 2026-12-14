@@ -28,3 +28,21 @@ Drop `src/covers/<title>.jpg` (or `<title>-<issue>.jpg`) for a full cover, or ar
 ## Real payments
 
 `server/orders.go` talks to a `PaymentProvider` interface; `mockProvider` is the demo. Swap in a real provider (e.g. Stripe Checkout) there, keeping card data on the provider's side.
+
+## Reward points
+
+Signed-in customers earn points, shown on the **Rewards** page (`#/rewards`) with a milestone road and a point history.
+
+| Level | Lifetime points | Perks |
+| --- | --- | --- |
+| Rookie | 0 | collect points |
+| Sidekick | 200 | free delivery over $20 |
+| Hero | 600 | 5% off, free delivery over $20 |
+| Legend | 1500 | 5% off, free delivery always |
+| Icon | 3000 | 10% off, free delivery always |
+
+10 points per $1 of comics, 50 for joining, 100 on the first order, 500 points = $5 off.
+Points are derived from orders, so cancelling an order reverses them. Pay-in-store orders count
+only after an admin marks them **done**. Change the numbers in `server/points.go`.
+
+**Restart the API after updating** so it serves `/api/points`.

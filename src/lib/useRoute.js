@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 
-// Hash routes: #/  #/shop  #/shop/<id>  #/collection  #/collection/<id>  #/admin
+// Hash routes: #/  #/shop  #/shop/<id>  #/collection  #/collection/<id>  #/rewards  #/admin
 function parse() {
   const [, view = '', id] = window.location.hash.replace(/^#/, '').split('/')
-  const v = ['shop', 'collection', 'admin'].includes(view) ? view : 'home'
+  const v = ['shop', 'collection', 'rewards', 'admin'].includes(view) ? view : 'home'
   return { view: v, id: v === 'shop' || v === 'collection' ? (id ? decodeURIComponent(id) : null) : null }
 }
 

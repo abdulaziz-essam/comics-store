@@ -91,6 +91,11 @@ type Order struct {
 	Fulfillment string      `json:"fulfillment"` // "pickup" | "delivery"
 	Payment     Payment     `json:"payment"`
 	Status      string      `json:"status"`
+
+	Discount       float64 `json:"discount,omitempty"`       // level perk
+	PointsDiscount float64 `json:"pointsDiscount,omitempty"` // paid with points
+	PointsUsed     int     `json:"pointsUsed,omitempty"`
+	PointsEarned   int     `json:"pointsEarned,omitempty"`
 }
 
 type DB struct {

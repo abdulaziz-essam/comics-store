@@ -5,6 +5,7 @@ export const PAGE_THEMES = {
   home: { top: '#2a0a2e', bot: '#5b0f2a', ink1: '#ff4d3d', ink2: '#ffc83d', glow: '#ff7a3d' },
   shop: { top: '#070a2e', bot: '#0b2a5c', ink1: '#19d3f0', ink2: '#ffd86b', glow: '#ff7a59' },
   collection: { top: '#1c0b3a', bot: '#4a0f46', ink1: '#ffc83d', ink2: '#ff3d8b', glow: '#b04bff' },
+  rewards: { top: '#140b3a', bot: '#3d1a5c', ink1: '#ffd23f', ink2: '#19d3f0', glow: '#ff7a3d' },
   admin: { top: '#0d0a1a', bot: '#161030', ink1: '#5b4b9a', ink2: '#2f6f8f', glow: '#222050' },
 }
 

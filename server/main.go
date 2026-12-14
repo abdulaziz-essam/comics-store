@@ -136,6 +136,7 @@ func main() {
 	mux.HandleFunc("GET /api/me", app.me)
 	mux.HandleFunc("PUT /api/me/state", app.putState)
 
+	mux.HandleFunc("GET /api/points", app.myPoints)
 	mux.HandleFunc("POST /api/orders", app.createOrder)
 	mux.HandleFunc("GET /api/orders", app.myOrders)
 	mux.HandleFunc("GET /api/admin/orders", app.allOrders)
