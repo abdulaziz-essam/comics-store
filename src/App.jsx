@@ -45,7 +45,7 @@ export default function App() {
   const [cartOpen, setCartOpen] = useState(false)
   const [checkout, setCheckout] = useState(false)
   const [account, setAccount] = useState(false)
-  const [bgStyle, setBgStyle] = useState(() => localStorage.getItem('longbox-bg') || 'city')
+  const [bgStyle, setBgStyle] = useState(() => localStorage.getItem('longbox-bg') || 'wolf')
   const [colTab, setColTab] = useState('all')
   const [openLvl, setOpenLvl] = useState(0)
   const [bump, setBump] = useState(0)

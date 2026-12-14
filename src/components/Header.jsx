@@ -78,7 +78,7 @@ export default function Header({ view, go, cartCount, bump, cartRef, onCart, onA
               <div className="pop-row col">
                 <span>{t('set.bg')}</span>
                 <div className="seg" role="group" aria-label={t('set.bg')}>
-                  {['city', 'aurora', 'halftone'].map((b) => (
+                  {['wolf', 'city', 'aurora', 'halftone'].map((b) => (
                     <button key={b} className={bgStyle === b ? 'on' : ''} onClick={() => setBgStyle(b)}>{t(`bg.${b}`)}</button>
                   ))}
                 </div>

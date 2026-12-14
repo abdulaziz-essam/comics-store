@@ -28,6 +28,7 @@ const BG_FRAG = /* glsl */ `
   uniform float uStyle;
   uniform float uFx;
   uniform float uScene;
+  uniform float uComic;
   uniform float uFxAmt;
   varying vec2 vUv;
 
@@ -287,6 +288,9 @@ const BG_FRAG = /* glsl */ `
         wall += win * lit * (0.55 + fk * 0.3);
         // roof edge light
         wall += horizon * smoothstep(top - 0.006, top, vUv.y) * step(vUv.y, top + 0.002) * 0.3;
+        float topEdge = smoothstep(0.005, 0.0, (top + spireY + ant) - vUv.y);
+        float sideEdge = smoothstep(0.0025, 0.0, min(fx, 1.0 - fx) / (aspect * scale)) * step(vUv.y, top);
+        wall = mix(wall, vec3(0.02, 0.015, 0.035), clamp(topEdge + sideEdge, 0.0, 1.0) * 0.9);
         col = wall;
       }
       col = mix(col, horizon * 0.55, 0.1 * (1.0 - fk * 0.4) * (0.5 + 0.5 * fbm(vec2(vUv.x * aspect * 3.0 + uTime * 0.02, fk))));
@@ -525,14 +529,122 @@ const BG_FRAG = /* glsl */ `
     return col;
   }
 
+  // ---- comic-game look (flat bands, ink, halftone shadows, hatched corners) ----
+  vec3 comicPost(vec3 col) {
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    vec3 pq = floor(col * 6.0 + 0.5) / 6.0;
+    col = mix(col, pq, 0.75 * uComic);
+    vec2 px = vUv * uRes / 8.0;
+    float cs = cos(0.7854), sn = sin(0.7854);
+    vec2 g = fract(mat2(cs, -sn, sn, cs) * px) - 0.5;
+    float r = clamp(0.5 - lum * 1.35, 0.0, 0.5);
+    col *= 1.0 - smoothstep(r, r - 0.12, length(g)) * 0.4 * uComic * step(0.01, r);
+    float ed = smoothstep(0.55, 0.95, distance(vUv, vec2(0.5)));
+    float hatch = step(0.5, fract((vUv.x + vUv.y) * uRes.y / 11.0));
+    col *= 1.0 - ed * (0.3 + 0.35 * hatch) * uComic;
+    col += (hash(floor(vUv * uRes / 2.0)) - 0.5) * 0.045 * uComic; // paper tooth
+    return col;
+  }
+
+  float boxD(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c) - h; return max(d.x, d.y); }
+
+  // Fabletown-style noir street: moon, inked skyline, fire escape, lamps, steam, neon, wet road
+  vec3 sceneWolf() {
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2(vUv.x * aspect, vUv.y);
+    vec3 ink = vec3(0.025, 0.015, 0.04);
+    vec3 horizon = mix(uGlow, uInk1, 0.45);
+    vec3 col = mix(horizon, uBot, smoothstep(0.05, 0.45, vUv.y));
+    col = mix(col, uTop, smoothstep(0.4, 1.0, vUv.y));
+    // painted cloud bands
+    float c1 = fbm(vec2(p.x * 1.5 + uTime * 0.01, p.y * 3.5));
+    col = mix(col, mix(col, uInk1, 0.45) * 1.1, step(0.54, c1) * smoothstep(0.35, 0.8, vUv.y) * 0.75);
+    float c2 = fbm(vec2(p.x * 1.2 - uTime * 0.008 + 9.0, p.y * 3.0));
+    col = mix(col, col * 0.55, step(0.6, c2) * smoothstep(0.3, 0.9, vUv.y) * 0.65);
+    // moon with inked ring and craters
+    vec2 mp = vec2(p.x - 0.2 * aspect, p.y - 0.78);
+    float md = length(mp);
+    col += uGlow * smoothstep(0.55, 0.0, md) * 0.28;
+    vec3 moon = mix(uInk2, vec3(1.0), 0.55);
+    moon *= 1.0 - 0.12 * step(0.5, fbm(mp * 22.0)) ;
+    col = mix(col, moon, smoothstep(0.09, 0.086, md));
+    col = mix(col, ink, smoothstep(0.006, 0.0, abs(md - 0.09)));
+    vec2 sp = vUv * uRes / 6.0;
+    col += vec3(1.0) * step(0.994, hash(floor(sp))) * smoothstep(0.55, 0.9, vUv.y) * 0.8;
+    col = skylineLayers(col, horizon, 0.3, 0.6);
+
+    // steam plume from the manhole
+    float sx = 0.58 * aspect;
+    float wob = (fbm(vec2(p.y * 3.0, uTime * 0.25)) - 0.5) * 0.22 * p.y;
+    float plume = smoothstep(0.14 + p.y * 0.2, 0.0, abs(p.x - sx - wob)) * smoothstep(0.62, 0.08, p.y) * step(0.085, p.y);
+    float puff = fbm(vec2(p.x * 7.0, p.y * 4.0 - uTime * 0.45));
+    col = mix(col, vec3(0.88, 0.88, 0.98) * 0.7, plume * step(0.5, puff) * 0.5);
+
+    // fire escape on the left (inked)
+    float fe = 0.0;
+    float fx0 = 0.03 * aspect, fx1 = 0.2 * aspect;
+    float inFE = step(fx0, p.x) * step(p.x, fx1);
+    for (int k = 0; k < 3; k++) {
+      float y = 0.3 + float(k) * 0.14;
+      fe += step(abs(p.y - y), 0.004) * inFE;                       // platform
+      fe += step(abs(p.y - y - 0.035), 0.0012) * inFE;                // rail
+      float stairs = abs(fract((p.x - fx0) * 7.0 + (p.y - y) * 9.0) - 0.5);
+      fe += step(0.48, stairs) * step(y, p.y) * step(p.y, y + 0.14) * step(p.x, fx1) * step(fx0 + 0.04 * aspect, p.x) * 0.7;
+    }
+    fe += (step(abs(p.x - fx0), 0.0025) + step(abs(p.x - fx1), 0.0025)) * step(0.3, p.y) * step(p.y, 0.66);
+    col = mix(col, ink, clamp(fe, 0.0, 1.0));
+
+    // street lamps: pole, head, glow, light cone
+    for (int k = 0; k < 2; k++) {
+      float side = k == 0 ? 0.1 : 0.9;
+      float lx = side * aspect;
+      float dir = k == 0 ? 1.0 : -1.0;
+      float hx = lx + dir * 0.035;
+      float hy = 0.47;
+      col = mix(col, ink, step(abs(p.x - lx), 0.0032) * step(p.y, hy));
+      col = mix(col, ink, step(abs(p.y - hy), 0.003) * step(min(lx, hx), p.x) * step(p.x, max(lx, hx)));
+      float hd = length(p - vec2(hx, hy - 0.012));
+      col += uInk2 * smoothstep(0.22, 0.0, hd) * 0.4;
+      col = mix(col, mix(uInk2, vec3(1.0), 0.6), smoothstep(0.014, 0.011, hd));
+      col = mix(col, ink, smoothstep(0.003, 0.0, abs(hd - 0.014)));
+      float cone = step(abs(p.x - hx), (hy - p.y) * 0.32) * step(p.y, hy - 0.012) * step(0.09, p.y);
+      col += uInk2 * cone * 0.14 * (0.6 + 0.4 * (hy - p.y) * 0.0) * smoothstep(0.0, 0.4, hy - p.y + 0.3);
+    }
+
+    // neon sign (right), flickering
+    vec2 nc = vec2(0.8 * aspect, 0.56);
+    float nd = boxD(p, nc, vec2(0.11, 0.05));
+    float flick = 0.78 + 0.22 * step(0.15, hash(vec2(floor(uTime * 7.0), 1.0)));
+    col += uInk1 * smoothstep(0.1, 0.0, nd) * 0.28 * flick;
+    col = mix(col, ink, step(nd, 0.0) * 0.75);
+    col = mix(col, mix(uInk1, vec3(1.0), 0.45) * flick, smoothstep(0.005, 0.0, abs(nd + 0.012)));
+    float dia = abs(p.x - nc.x) + abs(p.y - nc.y);
+    col = mix(col, mix(uInk2, vec3(1.0), 0.35) * flick, smoothstep(0.004, 0.0, abs(dia - 0.035)));
+
+    // wet street with neon reflections and an inked curb
+    float ground = step(vUv.y, 0.09);
+    vec3 wet = mix(uBot * 0.18, ink, 0.4);
+    float streak = 0.3 + 0.7 * hash(vec2(floor(p.x * 55.0), 2.0));
+    wet += uInk1 * streak * smoothstep(0.09, 0.0, vUv.y) * (0.18 + 0.1 * sin(p.x * 9.0 + uTime));
+    wet += uInk2 * smoothstep(0.4, 0.0, abs(p.x - 0.1 * aspect)) * 0.1 + uInk2 * smoothstep(0.4, 0.0, abs(p.x - 0.9 * aspect)) * 0.1;
+    col = mix(col, wet, ground);
+    col = mix(col, ink, smoothstep(0.004, 0.0, abs(vUv.y - 0.09)));
+    // manhole
+    float mh = boxD(vec2(p.x, p.y * 3.2), vec2(sx, 0.16), vec2(0.07, 0.03));
+    col = mix(col, ink * 1.6, step(mh, 0.0) * ground);
+    col += vec3(0.5, 0.65, 0.85) * (rainLayer(0.2, 160.0, 1.4) * 0.25);
+    return col;
+  }
+
   void main() {
     vec3 col;
     if (uScene > 0.5) {
       col = uScene < 1.5 ? sceneBatman() : (uScene < 2.5 || uScene > 8.5) ? sceneSpider() : uScene < 3.5 ? sceneThor() : uScene < 4.5 ? sceneBlackAdam() : uScene < 5.5 ? sceneIronMan() : uScene < 6.5 ? sceneCapMarvel() : uScene < 7.5 ? sceneNightwing() : sceneWatchmen();
     } else {
-      col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : cityStyle();
+      col = uStyle < 0.5 ? halftoneStyle() : uStyle < 1.5 ? auroraStyle() : uStyle < 2.5 ? cityStyle() : sceneWolf();
     }
-    col += (hash(vUv * uRes + uTime) - 0.5) * 0.025; // grain
+    col = comicPost(col);
+    col += (hash(vUv * uRes + uTime) - 0.5) * 0.02; // grain
     gl_FragColor = vec4(col, 1.0);
   }
 `
@@ -617,9 +729,10 @@ export class Stage {
           uInk1: { value: new THREE.Color(PAGE_THEMES.home.ink1) },
           uInk2: { value: new THREE.Color(PAGE_THEMES.home.ink2) },
           uGlow: { value: new THREE.Color(PAGE_THEMES.home.glow) },
-          uStyle: { value: 2 },
+          uStyle: { value: 3 },
           uFx: { value: 0 },
           uScene: { value: 0 },
+          uComic: { value: 1 },
           uFxAmt: { value: 1 },
         },
       })
@@ -654,7 +767,7 @@ export class Stage {
     this.themeTarget = {}
     this.page = 'home'
     this.character = null
-    this.bgName = 'city'
+    this.bgName = 'wolf'
     this.fxId = 0
     this.refreshTheme()
     this.paused = false
@@ -923,7 +1036,9 @@ export class Stage {
     const th = ch ?? PAGE_THEMES[this.page] ?? PAGE_THEMES.home
     this.themeTarget = { Top: new THREE.Color(th.top), Bot: new THREE.Color(th.bot), Ink1: new THREE.Color(th.ink1), Ink2: new THREE.Color(th.ink2), Glow: new THREE.Color(th.glow) }
     const u = this.bg.material.uniforms
-    u.uStyle.value = { halftone: 0, aurora: 1, city: 2 }[ch?.style ?? this.bgName] ?? 2
+    u.uStyle.value = { halftone: 0, aurora: 1, city: 2, wolf: 3 }[ch?.style ?? this.bgName] ?? 3
+    const styleName = ch?.style ?? this.bgName
+    u.uComic.value = ch?.scene ? 0.9 : styleName === 'wolf' ? 1 : styleName === 'halftone' ? 0.25 : 0.7
     const fx = ch?.fx ?? 0
     const scene = ch?.scene ?? 0
     if (fx !== this.fxId || scene !== u.uScene.value) {
